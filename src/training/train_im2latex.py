@@ -25,7 +25,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from src.data.expression_dataset import BucketBatchSampler, ExpressionDataset, collate, load_manifest
-from src.data.latex_tokenizer import PAD, TOKEN_TO_ID, decode
+from src.data.latex_tokenizer import LEGACY, PAD, TOKEN_TO_ID, Vocab
 from src.models.im2latex import build_from_classifier
 from src.training.train_classifier import resolve_device
 
@@ -62,7 +62,7 @@ def history_from_log(log_path: Path) -> list[dict]:
 
 
 @torch.no_grad()
-def evaluate(model, loader, device, criterion) -> dict:
+def evaluate(model, loader, device, criterion, vocab: Vocab = LEGACY) -> dict:
     model.eval()
     total_loss, n_tokens, exact, n = 0.0, 0, 0, 0
     for b, (images, mask, tgt_in, tgt_out) in enumerate(loader):
@@ -73,8 +73,13 @@ def evaluate(model, loader, device, criterion) -> dict:
         non_pad = (tgt_out != TOKEN_TO_ID[PAD]).sum().item()
         total_loss += criterion(logits.reshape(-1, logits.shape[-1]), tgt_out.reshape(-1)).item() * non_pad
         n_tokens += non_pad
-        for pred, gold in zip(model.greedy_decode(images, mask), tgt_out.tolist()):
-            exact += decode(pred) == decode(gold)
+        # A prediction longer than its target can't be an exact match, so
+        # decoding past the longest target (+<eos>, +1) changes no score --
+        # it only costs time, most of all early on, before the model has
+        # learned to emit <eos> and would run every sample to max_len.
+        longest = int((tgt_out != TOKEN_TO_ID[PAD]).sum(1).max()) + 2
+        for pred, gold in zip(model.greedy_decode(images, mask, max_len=longest), tgt_out.tolist()):
+            exact += vocab.decode(pred) == vocab.decode(gold)
             n += 1
     return {"val_loss": total_loss / max(n_tokens, 1), "val_exact_match": exact / max(n, 1)}
 
@@ -94,45 +99,73 @@ def main() -> None:
     torch.manual_seed(tcfg["seed"])
     device = resolve_device(tcfg["device"])
 
-    root = Path(cfg["data"]["root"])
-    manifest = Path(cfg["data"]["manifest"])
-    train_records = load_manifest(manifest, ["train"], cfg["data"]["train_sources"])
-    val_records = load_manifest(manifest, ["val"], cfg["data"]["val_sources"])
+    dcfg = cfg["data"]
+    root = Path(dcfg["root"])
+    manifest = Path(dcfg["manifest"])
+    vocab = Vocab.load(dcfg["vocab"]) if dcfg.get("vocab") else LEGACY
+    train_records = load_manifest(manifest, ["train"], dcfg["train_sources"])
+    val_records = load_manifest(manifest, ["val"], dcfg["val_sources"])
     # <bos> + tokens + <eos> must fit the decoder's positional table. Drop
-    # the few over-long TRAINING samples (14 of ~50k, all MathWriting
-    # synthetic); never drop evaluation samples -- if one didn't fit, the
-    # model would be silently truncated on it, so fail loudly instead.
+    # over-long TRAINING samples (v1: 14 of ~50k; v2 caps training length
+    # lower than max_len to bound memory); never drop evaluation samples --
+    # if one didn't fit, the model would be silently truncated on it, so
+    # fail loudly instead.
     max_len = cfg["model"]["max_len"]
-    too_long = [r for r in train_records if len(r["tokens"]) + 2 > max_len]
-    train_records = [r for r in train_records if len(r["tokens"]) + 2 <= max_len]
-    logger.info("dropped %d training samples longer than max_len=%d", len(too_long), max_len)
+    max_train_tokens = dcfg.get("max_train_tokens", max_len - 2)
+    too_long = [r for r in train_records if len(r["tokens"]) > max_train_tokens]
+    train_records = [r for r in train_records if len(r["tokens"]) <= max_train_tokens]
+    logger.info("dropped %d training samples longer than %d tokens", len(too_long), max_train_tokens)
     eval_max = max(len(r["tokens"]) + 2 for r in load_manifest(manifest, ["val", "test"]))
     if eval_max > max_len:
         raise ValueError(f"an evaluation sample needs {eval_max} positions > max_len={max_len}")
     random.Random(tcfg["seed"]).shuffle(train_records)
     if args.max_train:
         train_records = train_records[: args.max_train]
+    # A fixed random subset keeps per-epoch validation affordable when the
+    # (human-only) validation split is large; same subset every epoch.
+    if dcfg.get("val_max_samples") and len(val_records) > dcfg["val_max_samples"]:
+        val_records = random.Random(0).sample(val_records, dcfg["val_max_samples"])
     if args.max_val:
         val_records = val_records[: args.max_val]
-    logger.info("train=%d val=%d device=%s", len(train_records), len(val_records), device)
+    logger.info("train=%d val=%d vocab=%d device=%s", len(train_records), len(val_records), len(vocab), device)
 
-    bs = cfg["data"]["batch_size"]
-    train_ds = ExpressionDataset(train_records, root, augment=cfg["data"]["augment"])
-    val_ds = ExpressionDataset(val_records, root)
-    logger.info("preloading + normalizing images (shared serving preprocessing)...")
-    max_px = cfg["data"]["max_pixels_per_batch"]
+    bs = dcfg["batch_size"]
+    train_ds = ExpressionDataset(train_records, root, augment=dcfg["augment"], cache=dcfg.get("cache", True), vocab=vocab)
+    val_ds = ExpressionDataset(val_records, root, vocab=vocab)
+    logger.info("reading image sizes (and, for v1 manifests, preloading + normalizing)...")
+    max_px = dcfg["max_pixels_per_batch"]
+    max_attn = dcfg.get("max_attention_per_batch")
+    source_weights = dcfg.get("source_weights")
+    weights = None
+    if source_weights:
+        key = lambda r: r["source"] + (f"_{r['subsource']}" if r.get("subsource") else "")
+        weights = [float(source_weights.get(key(r), 1.0)) for r in train_records]
+    # Background workers decode + augment images while the GPU trains. Off
+    # (0) by default: on the Mac, MPS was the bottleneck, not loading.
+    workers = int(dcfg.get("num_workers", 0))
+    loader_kw = {"num_workers": workers, "pin_memory": device.type == "cuda"}
+    if workers:
+        loader_kw["persistent_workers"] = True
     train_loader = DataLoader(
         train_ds,
-        batch_sampler=BucketBatchSampler(train_ds.sizes(), bs, max_pixels=max_px, seed=tcfg["seed"]),
+        batch_sampler=BucketBatchSampler(
+            train_ds.sizes(), bs, max_pixels=max_px, seed=tcfg["seed"], weights=weights,
+            samples_per_epoch=dcfg.get("samples_per_epoch"), max_attention=max_attn,
+        ),
         collate_fn=collate,
+        **loader_kw,
     )
     val_loader = DataLoader(
-        val_ds, batch_sampler=BucketBatchSampler(val_ds.sizes(), 64, max_pixels=max_px, seed=0), collate_fn=collate
+        val_ds, batch_sampler=BucketBatchSampler(val_ds.sizes(), 64, max_pixels=max_px, seed=0, max_attention=max_attn),
+        collate_fn=collate,
+        **loader_kw,
     )
 
+    model_cfg = {**cfg["model"], "vocab_size": len(vocab)}
     model = build_from_classifier(
-        Path(cfg["encoder"]["classifier_run"]), freeze_trunk_batchnorm=cfg["encoder"]["freeze_batchnorm"], **cfg["model"]
+        Path(cfg["encoder"]["classifier_run"]), freeze_trunk_batchnorm=cfg["encoder"]["freeze_batchnorm"], **model_cfg
     ).to(device)
+    logger.info("model parameters: %d", sum(p.numel() for p in model.parameters()))
     trunk_params = list(model.trunk.parameters())
     trunk_ids = {id(p) for p in trunk_params}
     other_params = [p for p in model.parameters() if id(p) not in trunk_ids]
@@ -154,10 +187,18 @@ def main() -> None:
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
     criterion = nn.CrossEntropyLoss(ignore_index=TOKEN_TO_ID[PAD], label_smoothing=tcfg["label_smoothing"])
     eval_criterion = nn.CrossEntropyLoss(ignore_index=TOKEN_TO_ID[PAD])
+    # Mixed precision (fp16 autocast + loss scaling) on CUDA only: tensor
+    # cores (RTX 20xx and later) roughly double throughput and halve
+    # activation memory. Evaluation stays in fp32, so scores are comparable.
+    amp = bool(tcfg.get("amp", False)) and device.type == "cuda"
+    if tcfg.get("amp") and not amp:
+        logger.warning("training.amp is set but device is %s: training in fp32", device)
+    scaler = torch.amp.GradScaler("cuda", enabled=amp)
 
     run_dir = Path(cfg["output"]["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "model_config.json").write_text(json.dumps({**cfg["model"], "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]}, indent=2))
+    (run_dir / "model_config.json").write_text(json.dumps({**model_cfg, "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]}, indent=2))
+    vocab.save(run_dir / "vocab.json")  # the checkpoint decodes with exactly this vocabulary
     with open(run_dir / "config.yaml", "w") as f:
         yaml.safe_dump(cfg, f)
 
@@ -169,6 +210,8 @@ def main() -> None:
             model.load_state_dict(state["model"])
             optimizer.load_state_dict(state["optimizer"])
             scheduler.load_state_dict(state["scheduler"])
+            if "scaler" in state:
+                scaler.load_state_dict(state["scaler"])
             history, best, stale = state["history"], state["best"], state["stale"]
         else:
             # Legacy run: only the best weights exist. Resume from them with
@@ -195,21 +238,35 @@ def main() -> None:
         model.train()
         start, running, steps = time.time(), 0.0, 0
         for images, mask, tgt_in, tgt_out in train_loader:
-            images, mask, tgt_in, tgt_out = images.to(device), mask.to(device), tgt_in.to(device), tgt_out.to(device)
-            logits = model(images, mask, tgt_in)
-            loss = criterion(logits.reshape(-1, logits.shape[-1]), tgt_out.reshape(-1))
+            nb = device.type == "cuda"
+            images, mask = images.to(device, non_blocking=nb), mask.to(device, non_blocking=nb)
+            tgt_in, tgt_out = tgt_in.to(device, non_blocking=nb), tgt_out.to(device, non_blocking=nb)
+            with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=amp):
+                logits = model(images, mask, tgt_in)
+                loss = criterion(logits.reshape(-1, logits.shape[-1]).float(), tgt_out.reshape(-1))
             optimizer.zero_grad()
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)  # clip the true gradients, not the scaled ones
             nn.utils.clip_grad_norm_(model.parameters(), tcfg["grad_clip"])
-            optimizer.step()
-            scheduler.step()
+            scale_before = scaler.get_scale()
+            scaler.step(optimizer)
+            scaler.update()
+            # An fp16 overflow makes the scaler skip optimizer.step() and lower
+            # its scale; skip the LR step too so the schedule stays aligned.
+            if not amp or scaler.get_scale() >= scale_before:
+                scheduler.step()
             running += loss.item()
             steps += 1
             if device.type == "mps" and steps % 25 == 0:
                 torch.mps.empty_cache()  # see H_BUCKET note in expression_dataset.py
             if steps % 200 == 0:
-                logger.info("  step %d/%d  loss=%.4f  (%.0fs)", steps, len(train_loader), running / steps, time.time() - start)
-        metrics = evaluate(model, val_loader, device, eval_criterion)
+                mem = ""
+                if device.type == "mps":
+                    mem = f"  mps={torch.mps.driver_allocated_memory() / 1e9:.1f}GB"
+                elif device.type == "cuda":
+                    mem = f"  cuda_peak={torch.cuda.max_memory_allocated() / 1e9:.1f}GB"
+                logger.info("  step %d/%d  loss=%.4f  (%.0fs)%s", steps, len(train_loader), running / steps, time.time() - start, mem)
+        metrics = evaluate(model, val_loader, device, eval_criterion, vocab)
         if device.type == "mps":
             torch.mps.empty_cache()
         row = {"epoch": epoch, "train_loss": running / max(steps, 1), **metrics, "epoch_seconds": time.time() - start}
@@ -226,7 +283,7 @@ def main() -> None:
             stale += 1
         torch.save({
             "model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-            "history": history, "best": best, "stale": stale,
+            "scaler": scaler.state_dict(), "history": history, "best": best, "stale": stale,
         }, run_dir / "last.pt")
         if stale >= tcfg["early_stopping_patience"]:
             logger.info("early stopping")

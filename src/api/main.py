@@ -31,7 +31,11 @@ logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODEL_DIR = REPO_ROOT / "models" / "symbol_classifier_v1"
-DEFAULT_TRANSFORMER_DIR = REPO_ROOT / "models" / "im2latex_v1"
+# The newest trained run wins; v1 remains the fallback (and the v1.0 release).
+DEFAULT_TRANSFORMER_DIR = next(
+    (REPO_ROOT / "models" / run for run in ("im2latex_v2", "im2latex_v1") if (REPO_ROOT / "models" / run / "model.pt").exists()),
+    REPO_ROOT / "models" / "im2latex_v1",
+)
 FRONTEND_DIR = REPO_ROOT / "frontend"
 
 predictor: SymbolPredictor | None = None
@@ -45,8 +49,9 @@ async def lifespan(app: FastAPI):
     try:
         # CPU: batch-1 inference on this model size is latency-bound, and
         # CPU beat MPS for batch-1 calls in latency benchmarking.
-        transformer = TransformerRecognizer.load(transformer_dir, device=torch.device("cpu"))
-        logger.info("Loaded transformer recognizer from %s", transformer_dir)
+        beam = int(os.environ.get("LATEXVISION_BEAM", "5"))
+        transformer = TransformerRecognizer.load(transformer_dir, device=torch.device("cpu"), beam_size=beam)
+        logger.info("Loaded transformer recognizer from %s (beam size %d)", transformer_dir, beam)
     except FileNotFoundError:
         transformer = None
         logger.warning(
@@ -125,7 +130,12 @@ async def _read_uploaded_image(file: UploadFile) -> Image.Image:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "transformer_loaded": transformer is not None, "classifier_loaded": predictor is not None}
+    return {
+        "status": "ok",
+        "transformer_loaded": transformer is not None,
+        "classifier_loaded": predictor is not None,
+        "vocab_size": len(transformer.vocab) if transformer is not None else None,
+    }
 
 
 @app.post("/recognize", response_model=RecognizeResponse)

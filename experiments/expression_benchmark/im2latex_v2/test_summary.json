@@ -1,0 +1,530 @@
+{
+  "split": "test",
+  "latency_ms_median": 171.18397902231663,
+  "beam_size": 5,
+  "groups": {
+    "ALL|ALL": {
+      "n": 10114,
+      "exact": 0.4468064069606486,
+      "exact_ci95": [
+        0.4373146134071584,
+        0.4568939094324698
+      ],
+      "structure_exact": 0.703579197152462,
+      "edit_rate": 0.11009873445024909,
+      "errors": {
+        "extra_symbols": 955,
+        "missing_symbols": 1000,
+        "wrong_symbols": 3317,
+        "wrong_structure": 323
+      }
+    },
+    "ALL|flat": {
+      "n": 2010,
+      "exact": 0.5900497512437811,
+      "exact_ci95": [
+        0.5696517412935324,
+        0.6104601990049751
+      ],
+      "structure_exact": 0.8124378109452737,
+      "edit_rate": 0.12853380038243262,
+      "errors": {
+        "extra_symbols": 154,
+        "wrong_symbols": 496,
+        "wrong_structure": 34,
+        "missing_symbols": 140
+      }
+    },
+    "ALL|fraction": {
+      "n": 2611,
+      "exact": 0.4538490999617005,
+      "exact_ci95": [
+        0.43468977403293757,
+        0.47261585599387207
+      ],
+      "structure_exact": 0.721562619685944,
+      "edit_rate": 0.08118044617098262,
+      "errors": {
+        "missing_symbols": 256,
+        "extra_symbols": 219,
+        "wrong_symbols": 885,
+        "wrong_structure": 66
+      }
+    },
+    "ALL|matrix": {
+      "n": 195,
+      "exact": 0.3282051282051282,
+      "exact_ci95": [
+        0.26153846153846155,
+        0.39487179487179486
+      ],
+      "structure_exact": 0.5128205128205128,
+      "edit_rate": 0.1633501562105089,
+      "errors": {
+        "wrong_structure": 10,
+        "missing_symbols": 38,
+        "extra_symbols": 25,
+        "wrong_symbols": 58
+      }
+    },
+    "ALL|nested_script": {
+      "n": 716,
+      "exact": 0.27932960893854747,
+      "exact_ci95": [
+        0.24581005586592178,
+        0.31148743016759756
+      ],
+      "structure_exact": 0.4762569832402235,
+      "edit_rate": 0.1261535818366906,
+      "errors": {
+        "extra_symbols": 99,
+        "wrong_symbols": 239,
+        "missing_symbols": 122,
+        "wrong_structure": 56
+      }
+    },
+    "ALL|script": {
+      "n": 4582,
+      "exact": 0.41117415975556526,
+      "exact_ci95": [
+        0.3969882147533828,
+        0.4253601047577477
+      ],
+      "structure_exact": 0.6892186817983413,
+      "edit_rate": 0.11371546736197609,
+      "errors": {
+        "extra_symbols": 458,
+        "wrong_symbols": 1639,
+        "wrong_structure": 157,
+        "missing_symbols": 444
+      }
+    },
+    "ALL|v1_vocab": {
+      "n": 1665,
+      "exact": 0.6324324324324324,
+      "exact_ci95": [
+        0.609009009009009,
+        0.6552702702702702
+      ],
+      "structure_exact": 0.7741741741741742,
+      "edit_rate": 0.05642673700733644,
+      "errors": {
+        "extra_symbols": 146,
+        "wrong_symbols": 306,
+        "missing_symbols": 102,
+        "wrong_structure": 58
+      }
+    },
+    "crohme|ALL": {
+      "n": 981,
+      "exact": 0.5514780835881753,
+      "exact_ci95": [
+        0.5208715596330276,
+        0.582059123343527
+      ],
+      "structure_exact": 0.7268093781855249,
+      "edit_rate": 0.12589178387981526,
+      "errors": {
+        "extra_symbols": 124,
+        "missing_symbols": 79,
+        "wrong_symbols": 212,
+        "wrong_structure": 25
+      }
+    },
+    "crohme|flat": {
+      "n": 357,
+      "exact": 0.6442577030812325,
+      "exact_ci95": [
+        0.5910364145658263,
+        0.6946778711484594
+      ],
+      "structure_exact": 0.8151260504201681,
+      "edit_rate": 0.156132378444875,
+      "errors": {
+        "extra_symbols": 35,
+        "wrong_symbols": 66,
+        "wrong_structure": 7,
+        "missing_symbols": 19
+      }
+    },
+    "crohme|fraction": {
+      "n": 266,
+      "exact": 0.5037593984962406,
+      "exact_ci95": [
+        0.44360902255639095,
+        0.5639097744360902
+      ],
+      "structure_exact": 0.6578947368421053,
+      "edit_rate": 0.10474978257344938,
+      "errors": {
+        "missing_symbols": 36,
+        "extra_symbols": 38,
+        "wrong_symbols": 53,
+        "wrong_structure": 5
+      }
+    },
+    "crohme|nested_script": {
+      "n": 22,
+      "exact": 0.36363636363636365,
+      "exact_ci95": [
+        0.18181818181818182,
+        0.5909090909090909
+      ],
+      "structure_exact": 0.45454545454545453,
+      "edit_rate": 0.1391497322184209,
+      "errors": {
+        "extra_symbols": 3,
+        "wrong_symbols": 8,
+        "missing_symbols": 2,
+        "wrong_structure": 1
+      }
+    },
+    "crohme|script": {
+      "n": 336,
+      "exact": 0.5029761904761905,
+      "exact_ci95": [
+        0.4494047619047619,
+        0.5565476190476191
+      ],
+      "structure_exact": 0.7053571428571429,
+      "edit_rate": 0.10963048990457025,
+      "errors": {
+        "extra_symbols": 48,
+        "wrong_symbols": 85,
+        "wrong_structure": 12,
+        "missing_symbols": 22
+      }
+    },
+    "crohme|v1_vocab": {
+      "n": 98,
+      "exact": 0.673469387755102,
+      "exact_ci95": [
+        0.5816326530612245,
+        0.7653061224489796
+      ],
+      "structure_exact": 0.7959183673469388,
+      "edit_rate": 0.09837306143896807,
+      "errors": {
+        "extra_symbols": 8,
+        "wrong_symbols": 19,
+        "missing_symbols": 5
+      }
+    },
+    "hasy_synth|ALL": {
+      "n": 1500,
+      "exact": 0.6213333333333333,
+      "exact_ci95": [
+        0.598,
+        0.6446666666666667
+      ],
+      "structure_exact": 0.7693333333333333,
+      "edit_rate": 0.05185795314644841,
+      "errors": {
+        "extra_symbols": 134,
+        "wrong_symbols": 279,
+        "missing_symbols": 97,
+        "wrong_structure": 58
+      }
+    },
+    "hasy_synth|flat": {
+      "n": 375,
+      "exact": 0.8906666666666667,
+      "exact_ci95": [
+        0.8586666666666667,
+        0.92
+      ],
+      "structure_exact": 0.9706666666666667,
+      "edit_rate": 0.034904070004070004,
+      "errors": {
+        "wrong_symbols": 30,
+        "extra_symbols": 10,
+        "wrong_structure": 1
+      }
+    },
+    "hasy_synth|fraction": {
+      "n": 375,
+      "exact": 0.6426666666666667,
+      "exact_ci95": [
+        0.592,
+        0.6906666666666667
+      ],
+      "structure_exact": 0.8133333333333334,
+      "edit_rate": 0.04124285087576571,
+      "errors": {
+        "extra_symbols": 28,
+        "wrong_symbols": 76,
+        "wrong_structure": 6,
+        "missing_symbols": 24
+      }
+    },
+    "hasy_synth|nested_script": {
+      "n": 375,
+      "exact": 0.3413333333333333,
+      "exact_ci95": [
+        0.29333333333333333,
+        0.3893333333333333
+      ],
+      "structure_exact": 0.5173333333333333,
+      "edit_rate": 0.08395422797989695,
+      "errors": {
+        "extra_symbols": 63,
+        "missing_symbols": 55,
+        "wrong_symbols": 95,
+        "wrong_structure": 34
+      }
+    },
+    "hasy_synth|script": {
+      "n": 375,
+      "exact": 0.6106666666666667,
+      "exact_ci95": [
+        0.56,
+        0.6613333333333333
+      ],
+      "structure_exact": 0.776,
+      "edit_rate": 0.04733066372606098,
+      "errors": {
+        "extra_symbols": 33,
+        "wrong_symbols": 78,
+        "missing_symbols": 18,
+        "wrong_structure": 17
+      }
+    },
+    "hasy_synth|v1_vocab": {
+      "n": 1500,
+      "exact": 0.6213333333333333,
+      "exact_ci95": [
+        0.598,
+        0.6446666666666667
+      ],
+      "structure_exact": 0.7693333333333333,
+      "edit_rate": 0.05185795314644841,
+      "errors": {
+        "extra_symbols": 134,
+        "wrong_symbols": 279,
+        "missing_symbols": 97,
+        "wrong_structure": 58
+      }
+    },
+    "human|ALL": {
+      "n": 8614,
+      "exact": 0.4164151381472022,
+      "exact_ci95": [
+        0.4059670304156025,
+        0.426863245878802
+      ],
+      "structure_exact": 0.6921290921755282,
+      "edit_rate": 0.12024050040749323,
+      "errors": {
+        "extra_symbols": 821,
+        "missing_symbols": 903,
+        "wrong_symbols": 3038,
+        "wrong_structure": 265
+      }
+    },
+    "human|flat": {
+      "n": 1635,
+      "exact": 0.5211009174311927,
+      "exact_ci95": [
+        0.4972477064220184,
+        0.544954128440367
+      ],
+      "structure_exact": 0.7761467889908257,
+      "edit_rate": 0.15000850918480935,
+      "errors": {
+        "extra_symbols": 144,
+        "wrong_symbols": 466,
+        "wrong_structure": 33,
+        "missing_symbols": 140
+      }
+    },
+    "human|fraction": {
+      "n": 2236,
+      "exact": 0.4221824686940966,
+      "exact_ci95": [
+        0.40250447227191416,
+        0.4418604651162791
+      ],
+      "structure_exact": 0.7061717352415027,
+      "edit_rate": 0.08787838813686202,
+      "errors": {
+        "missing_symbols": 232,
+        "extra_symbols": 191,
+        "wrong_symbols": 809,
+        "wrong_structure": 60
+      }
+    },
+    "human|matrix": {
+      "n": 195,
+      "exact": 0.3282051282051282,
+      "exact_ci95": [
+        0.26153846153846155,
+        0.39487179487179486
+      ],
+      "structure_exact": 0.5128205128205128,
+      "edit_rate": 0.1633501562105089,
+      "errors": {
+        "wrong_structure": 10,
+        "missing_symbols": 38,
+        "extra_symbols": 25,
+        "wrong_symbols": 58
+      }
+    },
+    "human|nested_script": {
+      "n": 341,
+      "exact": 0.21114369501466276,
+      "exact_ci95": [
+        0.16715542521994134,
+        0.25513196480938416
+      ],
+      "structure_exact": 0.4310850439882698,
+      "edit_rate": 0.17256049590207947,
+      "errors": {
+        "extra_symbols": 36,
+        "wrong_symbols": 144,
+        "missing_symbols": 67,
+        "wrong_structure": 22
+      }
+    },
+    "human|script": {
+      "n": 4207,
+      "exact": 0.3933919657713335,
+      "exact_ci95": [
+        0.37889232231994296,
+        0.4074162110767768
+      ],
+      "structure_exact": 0.6814832422153554,
+      "edit_rate": 0.11963281971839829,
+      "errors": {
+        "extra_symbols": 425,
+        "wrong_symbols": 1561,
+        "wrong_structure": 140,
+        "missing_symbols": 426
+      }
+    },
+    "human|v1_vocab": {
+      "n": 165,
+      "exact": 0.7333333333333333,
+      "exact_ci95": [
+        0.6606060606060606,
+        0.8
+      ],
+      "structure_exact": 0.8181818181818182,
+      "edit_rate": 0.09796113574268221,
+      "errors": {
+        "extra_symbols": 12,
+        "wrong_symbols": 27,
+        "missing_symbols": 5
+      }
+    },
+    "mathwriting_human|ALL": {
+      "n": 7633,
+      "exact": 0.39905672736800735,
+      "exact_ci95": [
+        0.3877898598192061,
+        0.4099305646534783
+      ],
+      "structure_exact": 0.687671950740207,
+      "edit_rate": 0.11951419239146442,
+      "errors": {
+        "missing_symbols": 824,
+        "wrong_symbols": 2826,
+        "extra_symbols": 697,
+        "wrong_structure": 240
+      }
+    },
+    "mathwriting_human|flat": {
+      "n": 1278,
+      "exact": 0.486697965571205,
+      "exact_ci95": [
+        0.4593114241001565,
+        0.5156494522691706
+      ],
+      "structure_exact": 0.7652582159624414,
+      "edit_rate": 0.14829785087037786,
+      "errors": {
+        "missing_symbols": 121,
+        "wrong_symbols": 400,
+        "extra_symbols": 109,
+        "wrong_structure": 26
+      }
+    },
+    "mathwriting_human|fraction": {
+      "n": 1970,
+      "exact": 0.41116751269035534,
+      "exact_ci95": [
+        0.38934010152284265,
+        0.43299492385786803
+      ],
+      "structure_exact": 0.7126903553299493,
+      "edit_rate": 0.08560032167994211,
+      "errors": {
+        "missing_symbols": 196,
+        "wrong_structure": 55,
+        "wrong_symbols": 756,
+        "extra_symbols": 153
+      }
+    },
+    "mathwriting_human|matrix": {
+      "n": 195,
+      "exact": 0.3282051282051282,
+      "exact_ci95": [
+        0.26153846153846155,
+        0.39487179487179486
+      ],
+      "structure_exact": 0.5128205128205128,
+      "edit_rate": 0.1633501562105089,
+      "errors": {
+        "wrong_structure": 10,
+        "missing_symbols": 38,
+        "extra_symbols": 25,
+        "wrong_symbols": 58
+      }
+    },
+    "mathwriting_human|nested_script": {
+      "n": 319,
+      "exact": 0.2006269592476489,
+      "exact_ci95": [
+        0.15673981191222572,
+        0.2476489028213166
+      ],
+      "structure_exact": 0.42946708463949845,
+      "edit_rate": 0.17486468650095247,
+      "errors": {
+        "extra_symbols": 33,
+        "missing_symbols": 65,
+        "wrong_symbols": 136,
+        "wrong_structure": 21
+      }
+    },
+    "mathwriting_human|script": {
+      "n": 3871,
+      "exact": 0.3838801343322139,
+      "exact_ci95": [
+        0.3691552570395247,
+        0.3993800051666236
+      ],
+      "structure_exact": 0.6794110049082924,
+      "edit_rate": 0.12050101471128029,
+      "errors": {
+        "missing_symbols": 404,
+        "extra_symbols": 377,
+        "wrong_symbols": 1476,
+        "wrong_structure": 128
+      }
+    },
+    "mathwriting_human|v1_vocab": {
+      "n": 67,
+      "exact": 0.8208955223880597,
+      "exact_ci95": [
+        0.7313432835820896,
+        0.9104477611940298
+      ],
+      "structure_exact": 0.8507462686567164,
+      "edit_rate": 0.09735861756005512,
+      "errors": {
+        "wrong_symbols": 8,
+        "extra_symbols": 4
+      }
+    }
+  }
+}

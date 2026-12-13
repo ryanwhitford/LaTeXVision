@@ -2,6 +2,9 @@
 the stored test images, using exactly the preprocessing the API serves with.
 
     python -m src.evaluation.expression_benchmark --out experiments/expression_benchmark/im2latex_v1
+    python -m src.evaluation.expression_benchmark --transformer-run models/im2latex_v2 \
+        --manifest data/processed/expressions/manifest_v2.jsonl --beam 5 \
+        --out experiments/expression_benchmark/im2latex_v2
 
 Metrics are fixed here, before the model is scored, and stratified by
 source and structure type:
@@ -30,11 +33,7 @@ from pathlib import Path
 from PIL import Image
 
 from src.data.expression_dataset import load_manifest
-from src.data.latex_tokenizer import (
-    STRUCTURAL_TOKENS,
-    canonicalize,
-    structure_skeleton,
-)
+from src.data.latex_tokenizer import LAYOUT_TOKENS, LEGACY, canonicalize, structure_skeleton
 from src.training.evaluate_classifier import bootstrap_accuracy_ci
 from src.training.train_classifier import resolve_device
 
@@ -53,7 +52,7 @@ def edit_distance(a: list[str], b: list[str]) -> int:
 
 
 def _symbols(tokens: list[str]) -> list[str]:
-    return [t for t in tokens if t not in STRUCTURAL_TOKENS]
+    return [t for t in tokens if t not in LAYOUT_TOKENS]
 
 
 def error_bucket(pred: list[str], gold: list[str]) -> str | None:
@@ -79,10 +78,10 @@ def score(pred: list[str], gold: list[str]) -> dict:
 
 
 class TransformerEngine:
-    def __init__(self, device, run_dir: Path) -> None:
+    def __init__(self, device, run_dir: Path, beam_size: int = 1) -> None:
         from src.recognition.transformer_engine import TransformerRecognizer
 
-        self.recognizer = TransformerRecognizer.load(run_dir, device=device)
+        self.recognizer = TransformerRecognizer.load(run_dir, device=device, beam_size=beam_size)
 
     def predict(self, image: Image.Image) -> list[str]:
         result = self.recognizer.recognize(image)
@@ -111,12 +110,16 @@ def main() -> None:
     parser.add_argument("--transformer-run", type=Path, default=REPO_ROOT / "models/im2latex_v1")
     parser.add_argument("--out", type=Path, default=REPO_ROOT / "experiments/expression_benchmark/im2latex_v1")
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--beam", type=int, default=1, help="beam size (1 = greedy decoding)")
+    parser.add_argument("--max-samples", type=int, help="evaluate only the first N records (smoke test)")
     args = parser.parse_args()
 
     device = resolve_device(args.device)
     records = load_manifest(args.manifest, [args.split])
+    if args.max_samples:
+        records = records[: args.max_samples]
     root = args.manifest.parent
-    model = TransformerEngine(device, args.transformer_run)
+    model = TransformerEngine(device, args.transformer_run, beam_size=args.beam)
 
     per_sample, latencies = [], []
     for i, rec in enumerate(records):
@@ -126,21 +129,26 @@ def main() -> None:
         latencies.append((time.perf_counter() - t0) * 1000)
         source = rec.get("subsource", "") and f"{rec['source']}_{rec['subsource']}" or rec["source"]
         per_sample.append({"id": rec["id"], "source": source, "structure": rec["structure"], "gold": rec["tokens"],
-                           "pred": pred, **score(pred, rec["tokens"])})
+                           "v1_vocab": LEGACY.covers(rec["tokens"]), "pred": pred, **score(pred, rec["tokens"])})
         if (i + 1) % 500 == 0:
             logger.info("%d / %d", i + 1, len(records))
 
-    # Groups: ALL, each source, and "human" (every source that isn't the
-    # synthetic generator) -- each crossed with ALL and each structure type.
+    # Groups: ALL, each source, and "human" (every source that isn't a
+    # synthetic generator) -- each crossed with ALL, each structure type, and
+    # "v1_vocab": expressions inside v1's 33-token vocabulary, the subset
+    # directly comparable with v1's results.
     by = collections.defaultdict(list)
     for row in per_sample:
-        sources = ["ALL", row["source"]] + (["human"] if row["source"] != "hasy_synth" else [])
+        sources = ["ALL", row["source"]] + (["human"] if row["source"] in ("mathwriting_human", "mathwriting", "crohme") else [])
         for src in sources:
             by[(src, "ALL")].append(row)
             by[(src, row["structure"])].append(row)
+            if row["v1_vocab"]:
+                by[(src, "v1_vocab")].append(row)
     summary = {
         "split": args.split,
         "latency_ms_median": statistics.median(latencies),
+        "beam_size": args.beam,
         "groups": {f"{s}|{t}": summarize(v) for (s, t), v in sorted(by.items())},
     }
 

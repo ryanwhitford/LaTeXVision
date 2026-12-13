@@ -16,7 +16,9 @@
   const cardTemplate = document.getElementById("card-template");
 
   const STROKE_WIDTH = 10;
-  const STRUCTURAL_TOKENS = new Set(["^", "_", "{", "}", "\\frac"]);
+  const STRUCTURAL_TOKENS = new Set([
+    "^", "_", "{", "}", "\\frac", "\\sqrt", "\\begin{matrix}", "\\end{matrix}", "&", "\\\\",
+  ]);
   const STORAGE_KEY = "latexvision.history.v1";
   const MAX_HISTORY = 12;
   const VISIBLE_DEPTH = 3;
@@ -546,6 +548,14 @@
   async function checkHealth() {
     try {
       const data = await (await fetch("/health")).json();
+      if (data.vocab_size && data.vocab_size > 33) {
+        // v2 model: data-derived vocabulary of ~220 tokens.
+        document.getElementById("hint").innerHTML =
+          "Digits, Latin and Greek letters, <code>= + &minus; &times; &divide; &middot; &plusmn;</code>, " +
+          "<code>&lt; &gt; &le; &ge; &ne; &asymp;</code>, brackets <code>( ) [ ] { } | |</code>, " +
+          "<code>&int; &sum; &prod; &radic; &infin; &part; &nabla;</code>, arrows, set and logic symbols. " +
+          "Superscripts and subscripts (nesting works), fractions, roots and matrices.";
+      }
       statusPill.textContent = data.transformer_loaded ? "model ready" : "no model loaded";
       statusPill.className = `status-pill ${data.transformer_loaded ? "ok" : "error"}`;
     } catch {

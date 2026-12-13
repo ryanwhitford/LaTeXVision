@@ -128,3 +128,30 @@ def test_trained_checkpoint_accuracy_floor_on_human_test_set():
         result = recognizer.recognize(Image.open(_MANIFEST.parent / rec["image"]).convert("L"))
         correct += result is not None and canonicalize(result.tokens) == rec["tokens"]
     assert correct / len(records) >= 0.45
+
+
+def test_context_encoder_keeps_the_decoder_memory_grid():
+    images, mask = torch.randn(2, 1, 52, 100), torch.ones(2, 52, 100, dtype=torch.bool)
+    for stride in (4, 8):
+        model = Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128,
+                              num_encoder_layers=2, encoder_stride=stride).eval()
+        memory, pad = model.encode(images, mask)
+        assert memory.shape == (2, (52 // 4) * (100 // 4), 64) and pad.shape == memory.shape[:2]
+    # num_encoder_layers=0 is exactly v1: same parameters, so v1 checkpoints load.
+    assert set(_small_model().state_dict()) == set(
+        Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128, num_encoder_layers=0).state_dict()
+    )
+
+
+def test_beam_search_of_width_one_is_greedy_and_ends_in_eos():
+    from src.data.latex_tokenizer import LEGACY, TOKEN_TO_ID
+
+    torch.manual_seed(0)
+    model = _small_model().eval()
+    images, mask = torch.randn(3, 1, 32, 96), torch.ones(3, 32, 96, dtype=torch.bool)
+    greedy = model.greedy_decode(images, mask, max_len=10)
+    beam1 = model.beam_decode(images, mask, beam_size=1, max_len=10)
+    assert [LEGACY.decode(g) for g in greedy] == [LEGACY.decode(b) for b in beam1]
+    for seq in model.beam_decode(images, mask, beam_size=4, max_len=10):
+        assert seq[-1] == TOKEN_TO_ID["<eos>"] and len(seq) <= 10
+        assert TOKEN_TO_ID["<pad>"] not in seq and TOKEN_TO_ID["<bos>"] not in seq

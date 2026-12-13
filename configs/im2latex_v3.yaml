@@ -1,0 +1,83 @@
+# Image-to-LaTeX transformer v3: v2's model and data on a 30-epoch schedule.
+#
+# Why: v2 (9 epochs) was still underfitting when its cosine schedule reached
+# zero -- val loss fell every epoch, and greedy exact match on its own training
+# data (55% human, 58% CROHME) sat only 3-7 points above unseen data. 30 epochs
+# show each human example ~6 times instead of ~2 and reach all the synthetic
+# ink. Same peak LR; the schedule just decays over 30 epochs.
+#
+# Sized for an RTX 2080 (8 GB): mixed precision on, loader workers on. Tune
+# batch_size / max_pixels_per_batch / num_workers with scripts/bench_gpu.py
+# before the run, and never change `epochs` between resumes (the LR schedule
+# is computed from it).
+#
+# --- v2 notes, unchanged below ---
+# Image-to-LaTeX transformer v2 (src/training/train_im2latex.py).
+# Changes from v1 (configs/im2latex.yaml), each from the v1 diagnosis -- the
+# model underfit (57-67% exact on its own training data), so v2 adds
+# capacity where it was missing and regularizes less:
+# - data-derived 221-token vocabulary keeping ~100% of MathWriting/CROHME
+#   (v1's 33 tokens kept 3% of MathWriting's human data)
+# - 4-layer transformer context encoder over the CNN grid
+# - dropout 0.2 -> 0.1, label smoothing 0.1 -> 0.05, trunk LR 0.1x -> 0.5x
+# - checkpoint selection on human-written validation data only
+
+data:
+  root: data/processed/expressions
+  manifest: data/processed/expressions/manifest_v2.jsonl
+  vocab: data/processed/expressions/vocab_v2.json
+  train_sources: [mathwriting, crohme, hasy_synth]
+  # Human-only: MathWriting valid + CROHME 2013 test (see build_dataset_v2.py).
+  val_sources: [mathwriting, crohme]
+  val_max_samples: 2000          # fixed random subset, re-used every epoch
+  # Per-sample draw weights; each epoch draws samples_per_epoch distinct
+  # samples. Real handwriting dominates (~57% of draws); MathWriting's
+  # synthetic ink is downweighted (~30%); CROHME (closest to its benchmark
+  # test set, but small) is upweighted; v1's structure-balanced synthetic
+  # set keeps nested scripts and fractions well represented.
+  source_weights:
+    mathwriting_human: 1.0
+    mathwriting_synthetic: 0.3
+    crohme: 2.5
+    hasy_synth: 1.0
+  samples_per_epoch: 80000       # same virtual epoch as v2, so curves compare epoch for epoch
+  max_train_tokens: 150          # p99.9 of training labels is 140
+  cache: false                   # ~640k images: stream pre-normalized files
+  num_workers: 4                 # background image loading/augmentation (tune with bench_gpu)
+  batch_size: 32
+  max_pixels_per_batch: 500000
+  augment: true
+
+encoder:
+  classifier_run: models/symbol_classifier_v1
+  freeze_batchnorm: true
+  trunk_lr_multiplier: 0.5
+
+model:
+  d_model: 256
+  num_layers: 4                  # decoder
+  nhead: 8
+  dim_feedforward: 1024
+  dropout: 0.1
+  max_len: 224                   # longest test expression is 208 tokens
+  num_encoder_layers: 4
+  # Encoder self-attention runs on a 2x-pooled grid: at full stride-4
+  # resolution a worst-case batch needed 29 GB on the Mac (out of memory);
+  # pooled, peak is ~8 GB. Its output is upsampled and added back to the
+  # stride-4 features the decoder reads.
+  encoder_stride: 8
+
+training:
+  epochs: 30                     # v2 ran 9; ~26 h on the Mac, measure the 2080 with bench_gpu
+  learning_rate: 0.0003
+  weight_decay: 0.01
+  warmup_steps: 2000
+  label_smoothing: 0.05
+  grad_clip: 1.0
+  early_stopping_patience: 10
+  seed: 42
+  device: auto
+  amp: true                      # fp16 mixed precision on CUDA (ignored on Mac/CPU)
+
+output:
+  run_dir: models/im2latex_v3

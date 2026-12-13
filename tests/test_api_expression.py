@@ -29,8 +29,13 @@ def _png() -> bytes:
 @pytest.fixture
 def tiny_transformer_dir(tmp_path):
     # Untrained weights: this checks wiring (load -> preprocess -> decode ->
-    # response schema), not accuracy.
+    # response schema), not accuracy. Seeded, and <eos> suppressed so the
+    # random model always emits tokens: an empty output has no attention
+    # maps, which made the explain test fail on unlucky initializations.
+    torch.manual_seed(0)
     model = Im2LatexModel(SymbolClassifier(num_classes=1).features[:-1], **SMALL)
+    with torch.no_grad():
+        model.out.bias[2] = -1e4  # id 2 is <eos> in every vocabulary
     torch.save(model.state_dict(), tmp_path / "model.pt")
     (tmp_path / "model_config.json").write_text(json.dumps(SMALL))
     return tmp_path
@@ -80,3 +85,23 @@ def test_explain_returns_one_attention_map_per_token(tiny_transformer_dir, monke
     x0, y0, x1, y1 = attn["box"]
     # The grid covers the inked region of the 600x300 upload (ink spans x 80-430, y 100-220).
     assert x0 < 80 < 430 < x1 and y0 < 100 < 220 < y1
+
+
+def test_engine_decodes_with_the_run_directorys_own_vocabulary(tmp_path):
+    from src.data.latex_tokenizer import SPECIAL_TOKENS, Vocab
+    from src.recognition.transformer_engine import TransformerRecognizer
+
+    vocab = Vocab(SPECIAL_TOKENS + ["=", "x", "1", "\\sqrt", "{", "}"])
+    cfg = {**SMALL, "vocab_size": len(vocab), "num_encoder_layers": 1, "encoder_stride": 8}
+    torch.manual_seed(0)
+    model = Im2LatexModel(SymbolClassifier(num_classes=1).features[:-1], **cfg)
+    with torch.no_grad():
+        model.out.bias[2] = -1e4  # never emit <eos>: a non-empty output exercises the attention maps
+    torch.save(model.state_dict(), tmp_path / "model.pt")
+    (tmp_path / "model_config.json").write_text(json.dumps(cfg))
+    vocab.save(tmp_path / "vocab.json")
+    rec = TransformerRecognizer.load(tmp_path, beam_size=3)
+    result = rec.recognize(Image.open(io.BytesIO(_png())), explain=True)
+    assert rec.vocab.tokens == vocab.tokens
+    assert all(t in vocab.tokens for t in result.tokens)
+    assert result.tokens and len(result.attention.maps) == len(result.tokens)

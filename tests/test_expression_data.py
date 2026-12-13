@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageDraw
 
-from src.data.expression_dataset import ExpressionDataset, collate, image_to_tensor
+from src.data.expression_dataset import BucketBatchSampler, ExpressionDataset, collate, image_to_tensor
 from src.data.expression_images import TARGET_GLYPH_EXTENT, estimate_glyph_extent, normalize_expression_image
 from src.data.inkml import parse_inkml, render_traces
 from src.data.latex_tokenizer import canonicalize, in_vocab, structure_type
@@ -151,3 +151,38 @@ def test_normalization_geometry_maps_back_to_the_source_image():
     x0, y0 = geo.to_source(ink_u.min(), ink_v.min())
     x1, y1 = geo.to_source(ink_u.max() + 1, ink_v.max() + 1)
     assert abs(x0 - 150) < 3 and abs(y0 - 80) < 3 and abs(x1 - 331) < 3 and abs(y1 - 201) < 3
+
+
+def test_weighted_epochs_are_deterministic_and_respect_weights():
+    sizes = [(64, 160)] * 300
+    weights = [0.0] * 100 + [1.0] * 100 + [10.0] * 100
+    make = lambda: BucketBatchSampler(sizes, 16, seed=7, weights=weights, samples_per_epoch=120)
+    a, b = make(), make()
+    epoch0 = [i for batch in a for i in batch]
+    assert epoch0 == [i for batch in b for i in batch]  # same (seed, epoch) -> same draw: exact resume
+    assert len(epoch0) == len(set(epoch0)) == 120          # distinct samples, exactly samples_per_epoch
+    assert not any(i < 100 for i in epoch0)                # weight 0 is never drawn
+    assert sum(i >= 200 for i in epoch0) > 2 * sum(100 <= i < 200 for i in epoch0)
+    epoch1 = [i for batch in a for i in batch]
+    assert epoch1 != epoch0                                # a fresh draw next epoch
+
+
+def test_attention_budget_shrinks_batches_of_large_images():
+    big = [(128, 512)] * 40
+    cells = (128 // 4) * (512 // 4)
+    sampler = BucketBatchSampler(big, 32, max_pixels=10**9, seed=0, max_attention=3 * cells**2)
+    assert max(len(batch) for batch in sampler) == 3
+
+
+def test_prenormalized_records_load_exactly_like_the_serving_path(tmp_path):
+    from src.data.expression_dataset import normalized_array
+
+    raw = Image.new("L", (600, 260), 255)
+    ImageDraw.Draw(raw).line([(100, 60), (180, 200)], fill=0, width=10)
+    raw.save(tmp_path / "raw.png")
+    norm = normalized_array(raw)
+    Image.fromarray(norm).save(tmp_path / "norm.png")
+    record = {"norm_image": "norm.png", "norm_h": norm.shape[0], "norm_w": norm.shape[1], "tokens": ["x"]}
+    ds = ExpressionDataset([record], tmp_path, cache=False)
+    assert ds.sizes() == [norm.shape]  # read from the manifest, no image load
+    assert torch.equal(ds[0][0], image_to_tensor(raw))

@@ -15,7 +15,7 @@ from PIL import Image
 
 from src.data.expression_dataset import array_to_tensor
 from src.data.expression_images import normalize_with_geometry
-from src.data.latex_tokenizer import EOS, TOKEN_TO_ID, decode, to_latex
+from src.data.latex_tokenizer import EOS, LEGACY, TOKEN_TO_ID, Vocab, to_latex
 from src.models.classifier import SymbolClassifier
 from src.models.im2latex import TRUNK_STRIDE, Im2LatexModel
 
@@ -43,15 +43,24 @@ class TransformerResult:
 
 
 class TransformerRecognizer:
-    def __init__(self, model: Im2LatexModel, device: torch.device) -> None:
+    """`beam_size=1` is greedy decoding (v1's behaviour); larger values run
+    beam search. A run directory's vocab.json, when present, is the
+    vocabulary the checkpoint was trained with; v1 runs predate it and use
+    the built-in 33-token vocabulary."""
+
+    def __init__(self, model: Im2LatexModel, device: torch.device, vocab: Vocab = LEGACY, beam_size: int = 1) -> None:
         self.model = model.to(device).eval()
         self.device = device
+        self.vocab = vocab
+        self.beam_size = beam_size
 
     @classmethod
-    def load(cls, run_dir: str | Path, device: torch.device | None = None) -> "TransformerRecognizer":
+    def load(cls, run_dir: str | Path, device: torch.device | None = None, beam_size: int = 1) -> "TransformerRecognizer":
         run_dir = Path(run_dir)
         with open(run_dir / "model_config.json") as f:
             model_cfg = json.load(f)
+        vocab = Vocab.load(run_dir / "vocab.json") if (run_dir / "vocab.json").exists() else LEGACY
+        model_cfg.setdefault("vocab_size", len(vocab))
         # Architecture-only trunk; its trained weights come from the
         # im2latex checkpoint below (which already contains the fine-tuned
         # trunk), not from a fresh init.
@@ -59,7 +68,7 @@ class TransformerRecognizer:
         model = Im2LatexModel(trunk, **model_cfg)
         device = device or torch.device("cpu")
         model.load_state_dict(torch.load(run_dir / "model.pt", map_location=device))
-        return cls(model, device)
+        return cls(model, device, vocab=vocab, beam_size=beam_size)
 
     @torch.no_grad()
     def recognize(self, image: Image.Image, explain: bool = False) -> TransformerResult | None:
@@ -71,8 +80,11 @@ class TransformerRecognizer:
         norm_image, geometry = normalized
         images = array_to_tensor(np.asarray(norm_image, dtype=np.uint8)).unsqueeze(0).to(self.device)
         mask = torch.ones(images.shape[0], images.shape[2], images.shape[3], dtype=torch.bool, device=self.device)
-        ids = self.model.greedy_decode(images, mask)[0]
-        tokens = decode(ids)
+        if self.beam_size > 1:
+            ids = self.model.beam_decode(images, mask, beam_size=self.beam_size)[0]
+        else:
+            ids = self.model.greedy_decode(images, mask)[0]
+        tokens = self.vocab.decode(ids)
         result = TransformerResult(latex=to_latex(tokens), tokens=tokens)
         if explain and tokens:
             eos = TOKEN_TO_ID[EOS]

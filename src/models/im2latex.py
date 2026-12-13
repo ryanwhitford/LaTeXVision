@@ -10,6 +10,11 @@ a single 1x1 feature and destroy the spatial layout the decoder needs.
 
 Warm start is mandatory: `build_from_classifier` refuses to run without the
 trained checkpoint rather than silently falling back to a random encoder.
+
+v2 adds an optional context encoder: transformer self-attention layers over
+the CNN grid. The trunk only sees ~18px around each cell, so without them no
+image region ever learns about another (e.g. "I'm inside a numerator") until
+the decoder cross-attends. `num_encoder_layers=0` is exactly the v1 model.
 """
 
 from __future__ import annotations
@@ -74,6 +79,8 @@ class Im2LatexModel(nn.Module):
         dropout: float = 0.2,
         max_len: int = 96,
         freeze_trunk_batchnorm: bool = True,
+        num_encoder_layers: int = 0,
+        encoder_stride: int = TRUNK_STRIDE,
     ) -> None:
         super().__init__()
         self.trunk = trunk
@@ -81,6 +88,20 @@ class Im2LatexModel(nn.Module):
         self.proj = nn.Conv2d(TRUNK_CHANNELS, d_model, kernel_size=1)
         self.pos2d = PositionalEncoding2D(d_model)
         self.enc_dropout = nn.Dropout(dropout)
+
+        # Context encoder over the grid. Self-attention cost grows with the
+        # square of the cell count, so it can run on a 2x-pooled grid
+        # (encoder_stride=8); its output is then upsampled and added back to
+        # the full-resolution stride-4 features the decoder reads.
+        if encoder_stride % TRUNK_STRIDE or encoder_stride < TRUNK_STRIDE:
+            raise ValueError(f"encoder_stride must be a multiple of {TRUNK_STRIDE}")
+        self.context_pool = encoder_stride // TRUNK_STRIDE
+        self.context = None
+        if num_encoder_layers:
+            enc_layer = nn.TransformerEncoderLayer(
+                d_model, nhead, dim_feedforward, dropout, batch_first=True, norm_first=True
+            )
+            self.context = nn.TransformerEncoder(enc_layer, num_encoder_layers, enable_nested_tensor=False)
 
         self.d_model = d_model
         self.max_len = max_len
@@ -110,12 +131,32 @@ class Im2LatexModel(nn.Module):
         Returns memory (B, H'*W', d) and memory_key_padding_mask (B, H'*W'),
         True = padding (PyTorch's convention)."""
         feats = self.proj(self.trunk(images))  # (B, d, H', W')
-        feats = self.pos2d(feats)
+        feats = self.enc_dropout(self.pos2d(feats))
         b, d, h, w = feats.shape
-        memory = self.enc_dropout(feats.flatten(2).transpose(1, 2))
         valid = nn.functional.max_pool2d(image_mask[:, None].float(), TRUNK_STRIDE)[:, 0] > 0
         valid = valid[:, :h, :w]
+        if self.context is not None:
+            feats = feats + self._context(feats, valid)
+        memory = feats.flatten(2).transpose(1, 2)
         return memory, ~valid.reshape(b, h * w)
+
+    def _context(self, feats: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+        """What self-attention adds on top of the local features: the
+        encoder's output minus its input (the sum of its residual branches),
+        upsampled back to the stride-4 grid when it ran on a pooled one."""
+        b, d, h, w = feats.shape
+        k = self.context_pool
+        x, v = feats, valid
+        if k > 1:
+            x = nn.functional.avg_pool2d(feats, k, ceil_mode=True)
+            v = nn.functional.max_pool2d(valid[:, None].float(), k, ceil_mode=True)[:, 0] > 0
+        hh, ww = x.shape[-2:]
+        tokens = x.flatten(2).transpose(1, 2)
+        delta = self.context(tokens, src_key_padding_mask=~v.reshape(b, hh * ww)) - tokens
+        delta = delta.transpose(1, 2).reshape(b, d, hh, ww)
+        if k > 1:
+            delta = nn.functional.interpolate(delta, scale_factor=k, mode="nearest")[:, :, :h, :w]
+        return delta
 
     def _decode_step(self, tgt: torch.Tensor, memory: torch.Tensor, memory_pad: torch.Tensor) -> torch.Tensor:
         seq = tgt.shape[1]
@@ -142,14 +183,65 @@ class Im2LatexModel(nn.Module):
         b = images.shape[0]
         seq = torch.full((b, 1), TOKEN_TO_ID[BOS], dtype=torch.long, device=images.device)
         done = torch.zeros(b, dtype=torch.bool, device=images.device)
+        banned = [TOKEN_TO_ID[PAD], TOKEN_TO_ID[BOS], TOKEN_TO_ID["<unk>"]]  # never valid outputs
         for _ in range(max_len - 1):
-            next_tok = self._decode_step(seq, memory, memory_pad)[:, -1].argmax(-1)
+            logits = self._decode_step(seq, memory, memory_pad)[:, -1]
+            logits[:, banned] = float("-inf")
+            next_tok = logits.argmax(-1)
             next_tok = torch.where(done, torch.full_like(next_tok, TOKEN_TO_ID[PAD]), next_tok)
             seq = torch.cat([seq, next_tok[:, None]], dim=1)
             done |= next_tok == TOKEN_TO_ID[EOS]
             if done.all():
                 break
         return seq[:, 1:].tolist()
+
+    @torch.no_grad()
+    def beam_decode(
+        self,
+        images: torch.Tensor,
+        image_mask: torch.Tensor,
+        beam_size: int = 5,
+        max_len: int | None = None,
+        length_penalty: float = 0.6,
+    ) -> list[list[int]]:
+        """Beam search, one image at a time. Keeps the `beam_size` best
+        partial sequences instead of committing to the argmax at every step
+        -- greedy decoding can't recover from one early mistake, which is
+        why its errors pile up on long expressions. Finished hypotheses are
+        ranked by log-probability / ((5 + length) / 6) ** length_penalty
+        (GNMT), so shorter outputs aren't favoured just for being short.
+        Returns ids ending in <eos>, like greedy_decode."""
+        max_len = min(max_len or self.max_len, self.max_len)
+        memory, memory_pad = self.encode(images, image_mask)
+        bos, eos = TOKEN_TO_ID[BOS], TOKEN_TO_ID[EOS]
+        banned = [TOKEN_TO_ID[PAD], bos, TOKEN_TO_ID["<unk>"]]
+        results = []
+        for b in range(images.shape[0]):
+            beams: list[tuple[list[int], float]] = [([bos], 0.0)]
+            finished: list[tuple[list[int], float]] = []
+            for _ in range(max_len - 1):
+                seqs = torch.tensor([s for s, _ in beams], dtype=torch.long, device=images.device)
+                n = len(beams)
+                logits = self._decode_step(seqs, memory[b : b + 1].expand(n, -1, -1), memory_pad[b : b + 1].expand(n, -1))[:, -1]
+                logits[:, banned] = float("-inf")
+                logp = torch.log_softmax(logits.float(), dim=-1).cpu()
+                scores = torch.tensor([sc for _, sc in beams])[:, None] + logp
+                vocab = scores.shape[1]
+                top = scores.flatten().topk(min(2 * beam_size, scores.numel()))
+                new_beams = []
+                for score, flat in zip(top.values.tolist(), top.indices.tolist()):
+                    origin, tok = divmod(flat, vocab)
+                    seq = beams[origin][0] + [tok]
+                    (finished if tok == eos else new_beams).append((seq, score))
+                    if len(new_beams) == beam_size:
+                        break
+                beams = new_beams
+                if len(finished) >= beam_size or not beams:
+                    break
+            pool = finished or [(s + [eos], sc) for s, sc in beams]
+            best = max(pool, key=lambda f: f[1] / (((5 + len(f[0]) - 1) / 6) ** length_penalty))
+            results.append(best[0][1:])
+        return results
 
     @torch.no_grad()
     def cross_attention(self, images: torch.Tensor, image_mask: torch.Tensor, token_ids: list[int]) -> torch.Tensor:
