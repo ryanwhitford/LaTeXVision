@@ -4,9 +4,11 @@ Handwritten math to LaTeX. You write an expression on a browser canvas, and
 an image-to-LaTeX transformer reads it straight from the pixels. It handles
 superscripts, subscripts, nested scripts and fractions.
 
-On 165 held-out expressions written by real people, **51% come back as
-exactly the right LaTeX**. On the full 1,665-expression test set the figure
-is **59%**, and **89%** on flat expressions. See [Results](#results).
+On 8,614 held-out expressions written by real people, **58% come back as
+exactly the right LaTeX**. On the standard **CROHME 2014** benchmark the
+figure is **69.7%**, the highest exact match we have found for any published
+model of comparable size (7.6M parameters); see
+[Compared with published models](#compared-with-published-models).
 
 <p align="center">
   <img src="docs/images/app-screenshot.webp" width="720"
@@ -40,11 +42,91 @@ flowchart LR
    are distinguishable. A transformer decoder then attends over the grid and
    emits LaTeX one token at a time.
 
+v2 and v3 keep this pipeline and add three things:
+- a 4-layer transformer **context encoder** over the CNN grid, with
+  self-attention on a 2×-pooled grid;
+- a data-derived **221-token vocabulary**, which keeps nearly all of
+  MathWriting and CROHME (v1's 33 tokens kept 3% of MathWriting);
+- **beam search** decoding (width 5).
+
+v3 is v2's model and data trained for 30 epochs instead of 9
+([`configs/im2latex_v3.yaml`](configs/im2latex_v3.yaml)).
+
 ## Results
 
 These are scores on the test split, which was used only for this
 evaluation. Exact match means the whole canonical token sequence is correct.
-Brackets give 95% bootstrap confidence intervals. The full report is in
+Brackets give 95% bootstrap confidence intervals.
+
+### v3 (current)
+
+The full report is in
+[`experiments/expression_benchmark/im2latex_v3/report.md`](experiments/expression_benchmark/im2latex_v3/report.md).
+
+| Test set | n | v3 exact match | Structure match | Token edit rate | v2 exact match |
+|---|---:|---:|---:|---:|---:|
+| **Human handwriting** (MathWriting + CROHME) | 8614 | **57.8%** [57–59] | 81.3% | 0.075 | 41.6% |
+| MathWriting (human) | 7633 | 56.3% [55–57] | 81.0% | 0.073 | 39.9% |
+| **CROHME 2014 test set** | 981 | **69.7%** [67–73] | 83.8% | 0.090 | 55.1% |
+| Synthetic (HASYv2 glyphs)¹ | 1500 | 82.0% [80–84] | 94.1% | 0.028 | 62.1% |
+
+¹ Scored from the pre-normalized test images, because the raw canvases
+weren't on the training PC. v2 scores 63.0% on this path, against its
+official 62.1%.
+
+| By structure (human only) | n | Exact |
+|---|---:|---:|
+| Flat | 1635 | 67.2% |
+| Single-level scripts | 4207 | 56.1% |
+| Nested scripts | 341 | 39.6% |
+| Fractions | 2236 | 58.1% |
+| Matrices | 195 | 46.2% |
+
+**Training.** 30 epochs of 80,000 samples each took 4.4 h on an RTX 2080
+with mixed precision. The best checkpoint was epoch 29, selected on
+human-written validation data only.
+- **Fit.** On full human validation (16,335 expressions) v3 scores 64.1%. On
+  its own training data it scores 77.6% (MathWriting) and 80.0% (CROHME), so
+  it still underfits more than it overfits.
+- **Latency.** Median latency is 95 ms per expression with beam search at
+  batch size 1 on the GPU.
+
+### Compared with published models
+
+On the CROHME 2014 test set, the standard benchmark for handwritten
+mathematical expression recognition, v3 scores higher than every published
+model of comparable size that we found:
+
+| Model | Size | CROHME 2014 exact match |
+|---|---|---:|
+| **LaTeXVision v3** (this repo) | **7.6M params** | **69.7%** [67–73] |
+| [PosFormer](https://arxiv.org/abs/2407.07764) (ECCV 2024) | DenseNet + transformer, ~6–10M | 62.7% |
+| [TAMER](https://www.arxiv.org/pdf/2408.08578) (AAAI 2025) | DenseNet + transformer, ~6–10M | 61.2% |
+| [CoMER](https://arxiv.org/pdf/2207.04410) (ECCV 2022) | DenseNet + transformer, ~6–10M | 59.3% |
+| *For scale:* [Uni-MuMER](https://arxiv.org/abs/2505.23566) (NeurIPS 2025) | fine-tuned 3B vision-language model | 79.7%² |
+| *For scale:* Gemini 2.5 Flash, zero-shot | general vision-language model | ≈55%² |
+
+² Averaged over CROHME 2014, 2016 and 2019, as reported in the Uni-MuMER
+paper. The Gemini figure is worked out from the margin that paper reports.
+
+Even the lower end of v3's confidence interval (67%) is above the best of
+these small models. How to read the comparison:
+- **Training data differs.** The small models above train on CROHME's ~8.8k
+  training expressions. v3 also trains on MathWriting's human and synthetic
+  ink and on HASYv2-based synthetic expressions.
+- **Scoring is close but not identical.** Our exact match compares canonical
+  token sequences after this repo's LaTeX normalization
+  (`src/data/latex_tokenizer.py`). The papers report ExpRate on CROHME's
+  official labels.
+- **5 test expressions are missing.** The set is 981 of the 986 CROHME 2014
+  test expressions. Counting the 5 missing ones as errors gives 69.3%.
+- **The test set holds whole equations, not isolated symbols.** The median
+  length is 14 LaTeX tokens and the longest is 208, for example
+  `\sum^{100}_{k=2}(-1)^{k}\frac{1}{k^{2}}`.
+
+### v1 (original release)
+
+The full report is in
 [`experiments/expression_benchmark/im2latex_v1/report.md`](experiments/expression_benchmark/im2latex_v1/report.md).
 
 | Test set | n | Exact match | Structure match | Token edit rate |
@@ -100,7 +182,8 @@ The trained weights are published as a
 under **CC BY-NC-SA 4.0**, for non-commercial use only (see
 [License notes](#license-notes)). The archive extracts into `models/`:
 `im2latex_v1` (the transformer) and `symbol_classifier_v1` (the stage-1
-encoder classifier).
+encoder classifier). The release has the v1 weights only; the v3 weights
+haven't been published yet.
 
 ```bash
 curl -LO https://github.com/ryanwhitford/LaTeXVision/releases/download/v1.0/latexvision-models-v1.tar.gz
@@ -125,6 +208,11 @@ python -m src.data.build_expression_dataset
 # 3. Train the transformer (30 epochs at about 13 min each on an Apple M5)
 python -m src.training.train_im2latex
 python -m src.training.train_im2latex --resume          # continue an interrupted run
+
+# 3b. v3 instead: build the v2 dataset (221-token vocabulary), then train with
+#     the v3 config (4.4 h on an RTX 2080 with mixed precision)
+python -m src.data.build_dataset_v2
+python -m src.training.train_im2latex --config configs/im2latex_v3.yaml
 
 # 4. Evaluate on the test split and render the report
 python -m src.evaluation.expression_benchmark

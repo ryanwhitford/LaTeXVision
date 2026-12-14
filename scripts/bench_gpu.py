@@ -27,7 +27,7 @@ from torch import nn
 
 from src.data.expression_dataset import BucketBatchSampler, ExpressionDataset, collate, load_manifest
 from src.data.latex_tokenizer import PAD, TOKEN_TO_ID, Vocab
-from src.models.im2latex import build_from_classifier
+from src.models.im2latex import build_model
 from src.training.train_classifier import resolve_device
 
 
@@ -55,6 +55,7 @@ def main() -> None:
     p.add_argument("--workers", type=int, help="override data.num_workers (throughput phase only)")
     p.add_argument("--worst", type=int, default=3, help="heaviest batches per criterion")
     p.add_argument("--timed", type=int, default=60, help="ordinary batches to time")
+    p.add_argument("--passes", type=int, default=2, help="timed passes over those batches (last one is reported)")
     p.add_argument("--device", default=None)
     args = p.parse_args()
 
@@ -97,9 +98,10 @@ def main() -> None:
                 worst.append(s)
     timed = random.Random(0).sample(batches, min(args.timed, len(batches)))
 
-    model = build_from_classifier(Path(cfg["encoder"]["classifier_run"]),
-                                  freeze_trunk_batchnorm=cfg["encoder"]["freeze_batchnorm"],
-                                  **{**mcfg, "vocab_size": len(vocab)}).to(device).train()
+    model = build_model({**mcfg, "vocab_size": len(vocab), "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]},
+                        Path(cfg["encoder"]["classifier_run"])).to(device).train()
+    print(f"encoder={mcfg.get('encoder_type', 'classifier')} trunk_params={sum(p.numel() for p in model.trunk.parameters()):,} "
+          f"trunk_channels={model.trunk_channels} trunk_stride={model.trunk_stride}")
     opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
     crit = nn.CrossEntropyLoss(ignore_index=TOKEN_TO_ID[PAD], label_smoothing=tcfg["label_smoothing"])
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
@@ -136,15 +138,20 @@ def main() -> None:
 
     loader = torch.utils.data.DataLoader(ds, batch_sampler=timed, collate_fn=collate, num_workers=workers,
                                          pin_memory=device.type == "cuda")
-    n_expr, t0 = 0, None
-    for k, batch in enumerate(loader):
-        if k == 5:  # skip warm-up batches (cudnn autotune, worker start)
-            sync(device)
-            t0, n_expr = time.time(), 0
-        step(batch)
-        n_expr += batch[0].shape[0]
-    sync(device)
-    rate = n_expr / (time.time() - t0)
+    # Pass 1 meets most batch shapes for the first time (cuDNN builds a plan
+    # per conv per shape, costly for many-layer encoders); later passes show
+    # the warm-cache speed a long run settles at. The estimate uses the last pass.
+    for p in range(args.passes):
+        n_expr, t0 = 0, None
+        for k, batch in enumerate(loader):
+            if k == 5:  # skip warm-up batches (worker start)
+                sync(device)
+                t0, n_expr = time.time(), 0
+            step(batch)
+            n_expr += batch[0].shape[0]
+        sync(device)
+        rate = n_expr / (time.time() - t0)
+        print(f"  pass {p + 1}: {rate:.1f} expressions/s")
     per_epoch = dcfg.get("samples_per_epoch") or len(records)
     hours = tcfg["epochs"] * per_epoch / rate / 3600
     print(f"\nthroughput: {rate:.1f} expressions/s (data loading included)  peak={peak_gb(device):.2f}GB")

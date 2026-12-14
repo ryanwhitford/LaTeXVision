@@ -155,3 +155,92 @@ def test_beam_search_of_width_one_is_greedy_and_ends_in_eos():
     for seq in model.beam_decode(images, mask, beam_size=4, max_len=10):
         assert seq[-1] == TOKEN_TO_ID["<eos>"] and len(seq) <= 10
         assert TOKEN_TO_ID["<pad>"] not in seq and TOKEN_TO_ID["<bos>"] not in seq
+
+
+def test_residual_trunk_blocks_start_as_identity_and_keep_the_grid():
+    from src.models.im2latex import ResidualConvBlock
+
+    block = ResidualConvBlock(128)
+    x = torch.randn(2, 128, 8, 16)
+    assert torch.equal(block(x), x)  # zero-init second conv: warm-started features pass through unchanged
+    torch.manual_seed(0)
+    base = Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128).eval()
+    torch.manual_seed(0)
+    deep = Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128,
+                         trunk_res_blocks=2).eval()
+    deep.load_state_dict({**deep.state_dict(), **base.state_dict()})
+    images, mask = torch.rand(2, 1, 32, 64), torch.ones(2, 32, 64, dtype=torch.bool)
+    (m0, p0), (m1, p1) = base.encode(images, mask), deep.encode(images, mask)
+    assert torch.allclose(m0, m1) and torch.equal(p0, p1)
+    assert not any(isinstance(m, nn.BatchNorm2d) for m in deep.trunk_extra.modules())
+
+
+def test_cosine_schedule_is_unchanged():
+    import math
+
+    from src.training.train_im2latex import lr_multiplier
+
+    warm, total = 100, 1000
+    assert lr_multiplier(0, "cosine", warm, total) == pytest.approx(1 / warm)
+    assert lr_multiplier(warm, "cosine", warm, total) == pytest.approx(1.0)
+    mid = warm + (total - warm) // 2
+    assert lr_multiplier(mid, "cosine", warm, total) == pytest.approx(0.5 * (1 + math.cos(math.pi * 0.5)))
+    assert lr_multiplier(total + 50, "cosine", warm, total) == pytest.approx(0.0)
+
+
+def test_wsd_schedule_is_flat_until_a_branch_decays_it_to_zero():
+    import math
+
+    from src.training.train_im2latex import lr_multiplier
+
+    warm = 100
+    assert lr_multiplier(49, "wsd", warm) == pytest.approx(0.5)
+    # Trunk: constant forever, independent of total_steps (so the trunk can be extended safely).
+    assert all(lr_multiplier(s, "wsd", warm, total_steps=t) == 1.0 for s in (100, 5_000, 10**6) for t in (0, 10))
+    start, steps = 5_000, 1_000
+    f = lambda s: lr_multiplier(s, "wsd", warm, 0, start, steps)
+    assert f(start - 1) == 1.0 and f(start) == 1.0
+    assert f(start + steps // 4) == pytest.approx(0.5)  # 1 - sqrt(1/4)
+    assert f(start + steps // 2) == pytest.approx(1 - math.sqrt(0.5))
+    assert f(start + steps) == 0.0 and f(start + 3 * steps) == 0.0
+    assert all(f(a) >= f(b) for a, b in zip(range(start, start + steps), range(start + 1, start + steps + 1)))
+    with pytest.raises(ValueError):
+        lr_multiplier(500, "linear", warm)
+
+
+def test_densenet_encoder_matches_the_comer_standard_and_its_grid():
+    from src.models.im2latex import DenseNetEncoder
+
+    enc = DenseNetEncoder()  # k=24, 3 x 16 bottlenecks, compression 0.5
+    assert enc.out_channels == 684 and enc.stride == 16  # 48 -> 432 -> 216 -> 600 -> 300 -> 684
+    assert DenseNetEncoder(growth_rate=32).out_channels == 912
+    for stride in (8, 16):
+        e = DenseNetEncoder(growth_rate=4, num_layers=2, stride=stride).eval()
+        for h, w in [(64, 256), (67, 301), (17, 33)]:
+            assert tuple(e(torch.zeros(1, 1, h, w)).shape[-2:]) == e.grid(h, w)
+
+
+def test_build_model_densenet_masks_padding_and_reloads(tmp_path):
+    import json
+
+    from src.models.im2latex import build_model
+    from src.recognition.transformer_engine import TransformerRecognizer
+
+    cfg = dict(d_model=64, num_layers=1, nhead=4, dim_feedforward=128, max_len=32, num_encoder_layers=1,
+               encoder_type="densenet", densenet_growth_rate=4, densenet_layers=2, vocab_size=len(VOCAB),
+               freeze_trunk_batchnorm=False)
+    model = build_model(cfg).eval()
+    images, mask = torch.rand(2, 1, 64, 128), torch.ones(2, 64, 128, dtype=torch.bool)
+    mask[1, :, 64:] = False
+    memory, pad = model.encode(images, mask)
+    assert memory.shape == (2, 4 * 8, 64)
+    assert pad[1].reshape(4, 8)[:, 4:].all() and not pad[1].reshape(4, 8)[:, :4].any() and not pad[0].any()
+    (tmp_path / "model_config.json").write_text(json.dumps(cfg))
+    torch.save(model.state_dict(), tmp_path / "model.pt")
+    loaded = TransformerRecognizer.load(tmp_path).model
+    assert loaded.trunk_stride == 16
+    assert torch.allclose(loaded.encode(images, mask)[0], memory)
+    with pytest.raises(ValueError):
+        build_model({**cfg, "freeze_trunk_batchnorm": True})
+    with pytest.raises(ValueError):
+        build_model({"densenet_growth_rate": 24})  # densenet keys on the classifier encoder

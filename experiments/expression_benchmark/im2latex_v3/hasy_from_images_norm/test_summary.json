@@ -1,0 +1,195 @@
+{
+  "split": "test",
+  "latency_ms_median": 100.72314972057939,
+  "beam_size": 5,
+  "groups": {
+    "ALL|ALL": {
+      "n": 1500,
+      "exact": 0.82,
+      "exact_ci95": [
+        0.8013333333333333,
+        0.84
+      ],
+      "structure_exact": 0.9413333333333334,
+      "edit_rate": 0.0275844229462882,
+      "errors": {
+        "wrong_symbols": 192,
+        "wrong_structure": 29,
+        "missing_symbols": 28,
+        "extra_symbols": 21
+      }
+    },
+    "ALL|flat": {
+      "n": 375,
+      "exact": 0.9333333333333333,
+      "exact_ci95": [
+        0.9066666666666666,
+        0.9573333333333334
+      ],
+      "structure_exact": 0.9893333333333333,
+      "edit_rate": 0.03612496392496393,
+      "errors": {
+        "wrong_symbols": 22,
+        "extra_symbols": 3
+      }
+    },
+    "ALL|fraction": {
+      "n": 375,
+      "exact": 0.8133333333333334,
+      "exact_ci95": [
+        0.7733333333333333,
+        0.8533333333333334
+      ],
+      "structure_exact": 0.96,
+      "edit_rate": 0.03476825012675631,
+      "errors": {
+        "wrong_symbols": 56,
+        "wrong_structure": 3,
+        "missing_symbols": 6,
+        "extra_symbols": 5
+      }
+    },
+    "ALL|nested_script": {
+      "n": 375,
+      "exact": 0.696,
+      "exact_ci95": [
+        0.6506666666666666,
+        0.7413333333333333
+      ],
+      "structure_exact": 0.8586666666666667,
+      "edit_rate": 0.02392318973191613,
+      "errors": {
+        "wrong_structure": 22,
+        "missing_symbols": 17,
+        "wrong_symbols": 66,
+        "extra_symbols": 9
+      }
+    },
+    "ALL|script": {
+      "n": 375,
+      "exact": 0.8373333333333334,
+      "exact_ci95": [
+        0.8,
+        0.8746666666666667
+      ],
+      "structure_exact": 0.9573333333333334,
+      "edit_rate": 0.015521288001516443,
+      "errors": {
+        "wrong_symbols": 48,
+        "extra_symbols": 4,
+        "missing_symbols": 5,
+        "wrong_structure": 4
+      }
+    },
+    "ALL|v1_vocab": {
+      "n": 1500,
+      "exact": 0.82,
+      "exact_ci95": [
+        0.8013333333333333,
+        0.84
+      ],
+      "structure_exact": 0.9413333333333334,
+      "edit_rate": 0.0275844229462882,
+      "errors": {
+        "wrong_symbols": 192,
+        "wrong_structure": 29,
+        "missing_symbols": 28,
+        "extra_symbols": 21
+      }
+    },
+    "hasy_synth|ALL": {
+      "n": 1500,
+      "exact": 0.82,
+      "exact_ci95": [
+        0.8013333333333333,
+        0.84
+      ],
+      "structure_exact": 0.9413333333333334,
+      "edit_rate": 0.0275844229462882,
+      "errors": {
+        "wrong_symbols": 192,
+        "wrong_structure": 29,
+        "missing_symbols": 28,
+        "extra_symbols": 21
+      }
+    },
+    "hasy_synth|flat": {
+      "n": 375,
+      "exact": 0.9333333333333333,
+      "exact_ci95": [
+        0.9066666666666666,
+        0.9573333333333334
+      ],
+      "structure_exact": 0.9893333333333333,
+      "edit_rate": 0.03612496392496393,
+      "errors": {
+        "wrong_symbols": 22,
+        "extra_symbols": 3
+      }
+    },
+    "hasy_synth|fraction": {
+      "n": 375,
+      "exact": 0.8133333333333334,
+      "exact_ci95": [
+        0.7733333333333333,
+        0.8533333333333334
+      ],
+      "structure_exact": 0.96,
+      "edit_rate": 0.03476825012675631,
+      "errors": {
+        "wrong_symbols": 56,
+        "wrong_structure": 3,
+        "missing_symbols": 6,
+        "extra_symbols": 5
+      }
+    },
+    "hasy_synth|nested_script": {
+      "n": 375,
+      "exact": 0.696,
+      "exact_ci95": [
+        0.6506666666666666,
+        0.7413333333333333
+      ],
+      "structure_exact": 0.8586666666666667,
+      "edit_rate": 0.02392318973191613,
+      "errors": {
+        "wrong_structure": 22,
+        "missing_symbols": 17,
+        "wrong_symbols": 66,
+        "extra_symbols": 9
+      }
+    },
+    "hasy_synth|script": {
+      "n": 375,
+      "exact": 0.8373333333333334,
+      "exact_ci95": [
+        0.8,
+        0.8746666666666667
+      ],
+      "structure_exact": 0.9573333333333334,
+      "edit_rate": 0.015521288001516443,
+      "errors": {
+        "wrong_symbols": 48,
+        "extra_symbols": 4,
+        "missing_symbols": 5,
+        "wrong_structure": 4
+      }
+    },
+    "hasy_synth|v1_vocab": {
+      "n": 1500,
+      "exact": 0.82,
+      "exact_ci95": [
+        0.8013333333333333,
+        0.84
+      ],
+      "structure_exact": 0.9413333333333334,
+      "edit_rate": 0.0275844229462882,
+      "errors": {
+        "wrong_symbols": 192,
+        "wrong_structure": 29,
+        "missing_symbols": 28,
+        "extra_symbols": 21
+      }
+    }
+  }
+}

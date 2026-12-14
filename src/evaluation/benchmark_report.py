@@ -70,7 +70,7 @@ def main() -> None:
     args = parser.parse_args()
     md = render(json.loads(args.summary.read_text()))
     if args.out:
-        args.out.write_text(md)
+        args.out.write_text(md, encoding="utf-8")  # Windows defaults to cp1252
     print(md)
 
 

@@ -16,8 +16,7 @@ from PIL import Image
 from src.data.expression_dataset import array_to_tensor
 from src.data.expression_images import normalize_with_geometry
 from src.data.latex_tokenizer import EOS, LEGACY, TOKEN_TO_ID, Vocab, to_latex
-from src.models.classifier import SymbolClassifier
-from src.models.im2latex import TRUNK_STRIDE, Im2LatexModel
+from src.models.im2latex import Im2LatexModel, build_model
 
 
 @dataclass
@@ -61,11 +60,9 @@ class TransformerRecognizer:
             model_cfg = json.load(f)
         vocab = Vocab.load(run_dir / "vocab.json") if (run_dir / "vocab.json").exists() else LEGACY
         model_cfg.setdefault("vocab_size", len(vocab))
-        # Architecture-only trunk; its trained weights come from the
-        # im2latex checkpoint below (which already contains the fine-tuned
-        # trunk), not from a fresh init.
-        trunk = SymbolClassifier(num_classes=1).features[:-1]
-        model = Im2LatexModel(trunk, **model_cfg)
+        # Architecture only; all trained weights (including the fine-tuned
+        # encoder) come from the im2latex checkpoint below.
+        model = build_model(model_cfg)
         device = device or torch.device("cpu")
         model.load_state_dict(torch.load(run_dir / "model.pt", map_location=device))
         return cls(model, device, vocab=vocab, beam_size=beam_size)
@@ -91,9 +88,10 @@ class TransformerRecognizer:
             emitted = ids[: ids.index(eos)] if eos in ids else ids
             attn = self.model.cross_attention(images, mask, emitted[: len(tokens)]).cpu().numpy()
             grid_h, grid_w = attn.shape[1:]
-            # Each grid cell covers TRUNK_STRIDE x TRUNK_STRIDE normalized pixels.
+            # Each grid cell covers stride x stride normalized pixels.
+            stride = self.model.trunk_stride
             x0, y0 = geometry.to_source(0, 0)
-            x1, y1 = geometry.to_source(grid_w * TRUNK_STRIDE, grid_h * TRUNK_STRIDE)
+            x1, y1 = geometry.to_source(grid_w * stride, grid_h * stride)
             peak = attn.reshape(len(attn), -1).max(axis=1).clip(min=1e-8)[:, None, None]
             packed = [
                 base64.b64encode((m * 255).round().astype(np.uint8).tobytes()).decode("ascii")

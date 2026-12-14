@@ -1,0 +1,76 @@
+# Encoder variant dn32_s16: wider DenseNet-B: growth rate 32 (DenseNet-121's), 912 ch, stride 16.
+# Only encoder: and the encoder keys under model: differ from base.yaml.
+#
+# One trunk run trains at a constant LR after warmup and saves a full
+# checkpoint every 4 epochs. Each epoch budget T is then a short branch that
+# decays the LR to zero (1 - sqrt shape) over the last 20% of T, starting from
+# the trunk checkpoint at 0.8*T:
+#
+#   T:          10  20  30  40  50  60  80  100
+#   branch at:   8  16  24  32  40  48  64   80
+#   decay:       2   4   6   8  10  12  16   20
+#
+# Unlike cosine, the trunk's LR doesn't depend on `epochs`, so the trunk can be
+# extended later (raise `epochs`, --resume) without changing anything already
+# trained. Everything else is v3 (configs/im2latex_v3.yaml), so the study is
+# about training length only.
+#
+# Capacity probe arms (configs/wsd/deep.yaml, wide.yaml) differ only under
+# model: and output:.
+
+data:
+  root: data/processed/expressions
+  manifest: data/processed/expressions/manifest_v2.jsonl
+  vocab: data/processed/expressions/vocab_v2.json
+  train_sources: [mathwriting, crohme, hasy_synth]
+  val_sources: [mathwriting, crohme]
+  val_max_samples: 2000          # per-epoch curve; branches are scored on the full split by scripts/wsd_study.py
+  source_weights:
+    mathwriting_human: 1.0
+    mathwriting_synthetic: 0.3
+    crohme: 2.5
+    hasy_synth: 1.0
+  samples_per_epoch: 80000       # same virtual epoch as v2/v3
+  max_train_tokens: 150
+  cache: false
+  num_workers: 4
+  batch_size: 32
+  max_pixels_per_batch: 500000
+  augment: true
+
+encoder:
+  classifier_run: models/symbol_classifier_v1   # unused by encoder_type: densenet
+  freeze_batchnorm: false        # from-scratch DenseNet: its BatchNorm must train
+  trunk_lr_multiplier: 1.0       # no warm start to protect
+
+model:
+  d_model: 256
+  num_layers: 4
+  nhead: 8
+  dim_feedforward: 1024
+  dropout: 0.1
+  max_len: 224
+  num_encoder_layers: 4
+  encoder_type: densenet
+  densenet_growth_rate: 32
+  densenet_layers: 16            # per dense block, 3 blocks (standard)
+  densenet_dropout: 0.2          # standard
+  densenet_stride: 16
+  encoder_stride: 16             # context self-attention on the stride-16 grid
+
+training:
+  schedule: wsd
+  epochs: 80                     # trunk length: the last branch point (T=100 decays from 80)
+  checkpoint_every: 4            # ckpt_epochNNN.pt: any budget T that is a multiple of 5 can be branched later
+  learning_rate: 0.0003
+  weight_decay: 0.01
+  warmup_steps: 2000
+  label_smoothing: 0.05
+  grad_clip: 1.0
+  early_stopping_patience: null  # off: the study needs the whole trunk
+  seed: 42
+  device: auto
+  amp: true
+
+output:
+  run_dir: models/im2latex_wsd/dn32_s16/trunk

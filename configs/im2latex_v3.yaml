@@ -44,6 +44,13 @@ data:
   max_train_tokens: 150          # p99.9 of training labels is 140
   cache: false                   # ~640k images: stream pre-normalized files
   num_workers: 4                 # background image loading/augmentation (tune with bench_gpu)
+  # RTX 2080 bench_gpu (AMP on), 2026-12-13:
+  #   bs32 / 500k px / 4 workers: 111 expr/s, peak 1.46 GB, ~6.0 h for 30 epochs  <- chosen
+  #   bs48 / 700k px / 4 workers: 111 expr/s, peak 2.04 GB
+  #   bs64 / 1M px   / 4 workers: 125 expr/s, peak 2.94 GB, ~5.3 h
+  #   bs32 / 500k px / 6 workers: 105 expr/s; 8 workers: 99 expr/s
+  # Kept v2's batch shape: bs64 would only save ~12% but halve steps per epoch,
+  # confounding the epochs-only comparison with v2.
   batch_size: 32
   max_pixels_per_batch: 500000
   augment: true

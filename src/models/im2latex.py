@@ -8,8 +8,11 @@ not in `classifier`, so dropping only the head would collapse every image to
 a single 1x1 feature and destroy the spatial layout the decoder needs.
 `features[:-1]` keeps a (128, H/4, W/4) grid.
 
-Warm start is mandatory: `build_from_classifier` refuses to run without the
-trained checkpoint rather than silently falling back to a random encoder.
+Warm start is mandatory for that trunk: `build_from_classifier` refuses to
+run without the trained checkpoint rather than silently falling back to a
+random encoder. The alternative `encoder_type: densenet` (DenseNetEncoder,
+the standard encoder of the CROHME literature) is trained from scratch, as
+in those papers; `build_model` picks between them from the model config.
 
 v2 adds an optional context encoder: transformer self-attention layers over
 the CNN grid. The trunk only sees ~18px around each cell, so without them no
@@ -21,10 +24,20 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 
 import torch
 from torch import nn
+
+# cuDNN (v8+ API) builds an execution plan per conv per input shape and keeps
+# at most 10,000 in an LRU cache by default. Bucketed training batches still
+# come in ~365 distinct shapes per epoch; with DenseNetEncoder's ~100 convs x
+# fwd/bwd that thrashed the cache, so every batch paid plan building:
+# measured 121 img/s with the default vs 361 img/s with a big cache (RTX 2080,
+# +0.5 GB host RAM per ~120 shapes). Read when cuDNN first runs, so setting it
+# here (imported before any model runs) works even after `import torch`.
+os.environ.setdefault("TORCH_CUDNN_V8_API_LRU_CACHE_LIMIT", "200000")
 
 from src.data.latex_tokenizer import BOS, EOS, PAD, TOKEN_TO_ID, VOCAB
 from src.models.classifier import SymbolClassifier
@@ -67,10 +80,124 @@ class PositionalEncoding2D(nn.Module):
         return feats + pe.permute(2, 0, 1).unsqueeze(0)
 
 
+class _DenseBottleneck(nn.Module):
+    """DenseNet-B layer: 1x1 conv to 4k -> 3x3 conv to k, each conv -> BN ->
+    ReLU -> dropout (the order CoMER's encoder uses); output = input ++ k new
+    channels."""
+
+    def __init__(self, in_channels: int, growth_rate: int, dropout: float) -> None:
+        super().__init__()
+        inter = 4 * growth_rate
+        self.body = nn.Sequential(
+            nn.Conv2d(in_channels, inter, kernel_size=1, bias=False), nn.BatchNorm2d(inter), nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
+            nn.Conv2d(inter, growth_rate, kernel_size=3, padding=1, bias=False), nn.BatchNorm2d(growth_rate),
+            nn.ReLU(inplace=True), nn.Dropout(dropout),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.cat([x, self.body(x)], dim=1)
+
+
+class _DenseTransition(nn.Module):
+    """1x1 conv compressing channels by `reduction` -> BN -> ReLU -> dropout,
+    then 2x2 average pooling (skipped when `pool` is False)."""
+
+    def __init__(self, in_channels: int, out_channels: int, dropout: float, pool: bool) -> None:
+        super().__init__()
+        self.body = nn.Sequential(
+            nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False), nn.BatchNorm2d(out_channels),
+            nn.ReLU(inplace=True), nn.Dropout(dropout),
+        )
+        self.pool = pool
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.body(x)
+        return nn.functional.avg_pool2d(x, 2, ceil_mode=True) if self.pool else x
+
+
+class DenseNetEncoder(nn.Module):
+    """The DenseNet-B encoder that is the standard in handwritten math
+    recognition: DenseWAP (Zhang et al., ICPR 2018), BTTR (ICDAR 2021), CoMER
+    (ECCV 2022), and the 2024 ICAL / PosFormer / TAMER models all use it,
+    with growth rate k=24, 3 dense blocks of 16 bottleneck layers,
+    compression 0.5 and dropout 0.2. Layer for layer it follows CoMER's
+    released encoder (Green-Wood/CoMER, comer/model/encoder.py):
+
+        7x7 conv stride 2 -> 2k channels, BN, ReLU, 2x2 max pool    stride 4
+        dense block (16 x k)  -> transition (0.5, avg pool)          stride 8
+        dense block (16 x k)  -> transition (0.5, avg pool)          stride 16
+        dense block (16 x k)  -> BatchNorm                           684 channels at k=24
+
+    `stride=8` keeps the standard layers but skips the second transition's
+    pooling, so the last block runs on a 2x finer grid (4x its compute):
+    sub/superscripts are a few pixels of vertical offset, and our normalized
+    images are only ~64-130 px tall.
+
+    Trained from scratch, like every model above. Unlike the classifier
+    trunk there are no single-symbol statistics to protect, so its
+    BatchNorm trains normally (freeze_trunk_batchnorm must be False)."""
+
+    def __init__(self, growth_rate: int = 24, num_layers: int = 16, reduction: float = 0.5,
+                 dropout: float = 0.2, stride: int = 16) -> None:
+        super().__init__()
+        if stride not in (8, 16):
+            raise ValueError("DenseNetEncoder stride must be 8 or 16")
+        channels = 2 * growth_rate
+        layers: list[nn.Module] = [
+            nn.Conv2d(1, channels, kernel_size=7, stride=2, padding=3, bias=False), nn.BatchNorm2d(channels),
+            nn.ReLU(inplace=True), nn.MaxPool2d(2, ceil_mode=True),
+        ]
+        for block in range(3):
+            for _ in range(num_layers):
+                layers.append(_DenseBottleneck(channels, growth_rate, dropout))
+                channels += growth_rate
+            if block < 2:
+                out = int(math.floor(channels * reduction))
+                layers.append(_DenseTransition(channels, out, dropout, pool=(block == 0 or stride == 16)))
+                channels = out
+        layers.append(nn.BatchNorm2d(channels))
+        self.body = nn.Sequential(*layers)
+        self.out_channels = channels
+        self.stride = stride
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.body(x)
+
+    def grid(self, h: int, w: int) -> tuple[int, int]:
+        """Feature-map size for an (h, w) input: every stage rounds up."""
+        return math.ceil(h / self.stride), math.ceil(w / self.stride)
+
+
+class ResidualConvBlock(nn.Module):
+    """Pre-activation residual 3x3 conv block at the trunk's stride (no
+    downsampling), for a deeper visual encoder on top of the warm-started
+    trunk. That trunk is 3 conv layers (~93k parameters) and sees only ~18 px
+    around each cell; each block adds 16 px of receptive field.
+
+    GroupNorm, not BatchNorm: the trunk's BN is frozen (see
+    Im2LatexModel.train) and these blocks have no single-symbol statistics to
+    keep. The second conv starts at zero, so a fresh block is the identity:
+    at step 0 the decoder sees exactly the warm-started trunk's features."""
+
+    def __init__(self, channels: int, groups: int = 8) -> None:
+        super().__init__()
+        self.norm1 = nn.GroupNorm(groups, channels)
+        self.conv1 = nn.Conv2d(channels, channels, kernel_size=3, padding=1)
+        self.norm2 = nn.GroupNorm(groups, channels)
+        self.conv2 = nn.Conv2d(channels, channels, kernel_size=3, padding=1)
+        nn.init.zeros_(self.conv2.weight)
+        nn.init.zeros_(self.conv2.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.conv1(torch.relu(self.norm1(x)))
+        return x + self.conv2(torch.relu(self.norm2(h)))
+
+
 class Im2LatexModel(nn.Module):
     def __init__(
         self,
-        trunk: nn.Sequential,
+        trunk: nn.Module,
         vocab_size: int = len(VOCAB),
         d_model: int = 256,
         num_layers: int = 4,
@@ -80,22 +207,34 @@ class Im2LatexModel(nn.Module):
         max_len: int = 96,
         freeze_trunk_batchnorm: bool = True,
         num_encoder_layers: int = 0,
-        encoder_stride: int = TRUNK_STRIDE,
+        encoder_stride: int | None = None,
+        trunk_res_blocks: int = 0,
     ) -> None:
         super().__init__()
         self.trunk = trunk
+        # The classifier trunk is a bare nn.Sequential (128 channels, stride 4);
+        # other encoders (DenseNetEncoder) declare their own.
+        self.trunk_channels = getattr(trunk, "out_channels", TRUNK_CHANNELS)
+        self.trunk_stride = getattr(trunk, "stride", TRUNK_STRIDE)
         self.freeze_trunk_batchnorm = freeze_trunk_batchnorm
-        self.proj = nn.Conv2d(TRUNK_CHANNELS, d_model, kernel_size=1)
+        # Optional deeper visual encoder (0 = the v1-v3 model). Kept out of
+        # self.trunk so it trains at the full LR and its norms aren't frozen.
+        self.trunk_extra = (
+            nn.Sequential(*[ResidualConvBlock(self.trunk_channels) for _ in range(trunk_res_blocks)])
+            if trunk_res_blocks else None
+        )
+        self.proj = nn.Conv2d(self.trunk_channels, d_model, kernel_size=1)
         self.pos2d = PositionalEncoding2D(d_model)
         self.enc_dropout = nn.Dropout(dropout)
 
         # Context encoder over the grid. Self-attention cost grows with the
         # square of the cell count, so it can run on a 2x-pooled grid
-        # (encoder_stride=8); its output is then upsampled and added back to
-        # the full-resolution stride-4 features the decoder reads.
-        if encoder_stride % TRUNK_STRIDE or encoder_stride < TRUNK_STRIDE:
-            raise ValueError(f"encoder_stride must be a multiple of {TRUNK_STRIDE}")
-        self.context_pool = encoder_stride // TRUNK_STRIDE
+        # (encoder_stride=8 over the stride-4 trunk); its output is then
+        # upsampled and added back to the full-resolution features the decoder reads.
+        encoder_stride = encoder_stride or self.trunk_stride
+        if encoder_stride % self.trunk_stride or encoder_stride < self.trunk_stride:
+            raise ValueError(f"encoder_stride must be a multiple of the trunk stride ({self.trunk_stride})")
+        self.context_pool = encoder_stride // self.trunk_stride
         self.context = None
         if num_encoder_layers:
             enc_layer = nn.TransformerEncoderLayer(
@@ -130,10 +269,15 @@ class Im2LatexModel(nn.Module):
         """images: (B, 1, H, W) normalized; image_mask: (B, H, W) True = real pixel.
         Returns memory (B, H'*W', d) and memory_key_padding_mask (B, H'*W'),
         True = padding (PyTorch's convention)."""
-        feats = self.proj(self.trunk(images))  # (B, d, H', W')
+        feats = self.trunk(images)
+        if self.trunk_extra is not None:
+            feats = self.trunk_extra(feats)
+        feats = self.proj(feats)  # (B, d, H', W')
         feats = self.enc_dropout(self.pos2d(feats))
         b, d, h, w = feats.shape
-        valid = nn.functional.max_pool2d(image_mask[:, None].float(), TRUNK_STRIDE)[:, 0] > 0
+        # ceil_mode: encoders that round up (DenseNet) get a cell for a partial
+        # window; for the classifier trunk (rounds down) the crop removes it.
+        valid = nn.functional.max_pool2d(image_mask[:, None].float(), self.trunk_stride, ceil_mode=True)[:, 0] > 0
         valid = valid[:, :h, :w]
         if self.context is not None:
             feats = feats + self._context(feats, valid)
@@ -278,7 +422,9 @@ class Im2LatexModel(nn.Module):
 
     def trunk_grid(self, image_hw: torch.Size | tuple[int, int]) -> tuple[int, int]:
         """Encoder grid size for an input of (H, W) pixels."""
-        return image_hw[0] // TRUNK_STRIDE, image_hw[1] // TRUNK_STRIDE
+        if hasattr(self.trunk, "grid"):
+            return self.trunk.grid(image_hw[0], image_hw[1])
+        return image_hw[0] // self.trunk_stride, image_hw[1] // self.trunk_stride
 
 
 def load_classifier_trunk(classifier_run_dir: Path) -> nn.Sequential:
@@ -302,3 +448,32 @@ def load_classifier_trunk(classifier_run_dir: Path) -> nn.Sequential:
 
 def build_from_classifier(classifier_run_dir: Path, **model_kwargs) -> Im2LatexModel:
     return Im2LatexModel(load_classifier_trunk(classifier_run_dir), **model_kwargs)
+
+
+DENSENET_KEYS = ("densenet_growth_rate", "densenet_layers", "densenet_stride", "densenet_dropout")
+
+
+def build_model(model_cfg: dict, classifier_run_dir: Path | None = None) -> Im2LatexModel:
+    """Build from a `model:` config / model_config.json. `encoder_type`
+    picks the visual encoder:
+      classifier (default, v1-v3): the warm-started symbol-classifier trunk.
+        With classifier_run_dir=None only its architecture is built, for
+        loading a trained im2latex checkpoint (which holds the tuned trunk).
+      densenet: DenseNetEncoder from scratch (densenet_* keys)."""
+    cfg = dict(model_cfg)
+    encoder_type = cfg.pop("encoder_type", "classifier")
+    dn = {k: cfg.pop(k) for k in DENSENET_KEYS if k in cfg}
+    if encoder_type == "densenet":
+        trunk = DenseNetEncoder(
+            growth_rate=dn.get("densenet_growth_rate", 24), num_layers=dn.get("densenet_layers", 16),
+            dropout=dn.get("densenet_dropout", 0.2), stride=dn.get("densenet_stride", 16),
+        )
+        if cfg.get("freeze_trunk_batchnorm"):
+            raise ValueError("a from-scratch DenseNet encoder must train its BatchNorm (freeze_batchnorm: false)")
+    elif encoder_type == "classifier":
+        if dn:
+            raise ValueError(f"{sorted(dn)} only apply to encoder_type: densenet")
+        trunk = load_classifier_trunk(classifier_run_dir) if classifier_run_dir else SymbolClassifier(num_classes=1).features[:-1]
+    else:
+        raise ValueError(f"unknown encoder_type {encoder_type!r}")
+    return Im2LatexModel(trunk, **cfg)

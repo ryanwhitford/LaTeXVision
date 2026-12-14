@@ -4,6 +4,17 @@
     python -m src.training.train_im2latex --epochs 1 --max-train 500   # smoke test
     python -m src.training.train_im2latex --resume   # continue run_dir's run
 
+Warmup-stable-decay (`training.schedule: wsd`): the trunk run trains at a
+constant LR after warmup and keeps a full checkpoint every
+`training.checkpoint_every` epochs. A branch then decays the LR to zero from
+one of those checkpoints, giving the model for a total budget of
+checkpoint epoch + decay epochs, without retraining from scratch:
+
+    python -m src.training.train_im2latex --config configs/im2latex_wsd.yaml
+    python -m src.training.train_im2latex --config configs/im2latex_wsd.yaml \\
+        --branch-from models/im2latex_wsd/trunk/ckpt_epoch024.pt --decay-epochs 6 \\
+        --run-dir models/im2latex_wsd/T030
+
 Model selection uses validation exact match (greedy decoding), never the
 test split -- the test split belongs to src/evaluation/expression_benchmark.py.
 """
@@ -16,6 +27,7 @@ import logging
 import math
 import random
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -26,7 +38,7 @@ from torch.utils.data import DataLoader
 
 from src.data.expression_dataset import BucketBatchSampler, ExpressionDataset, collate, load_manifest
 from src.data.latex_tokenizer import LEGACY, PAD, TOKEN_TO_ID, Vocab
-from src.models.im2latex import build_from_classifier
+from src.models.im2latex import build_model
 from src.training.train_classifier import resolve_device
 
 logger = logging.getLogger(__name__)
@@ -40,7 +52,38 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-train", type=int, help="cap training samples (smoke test)")
     parser.add_argument("--max-val", type=int, help="cap validation samples (smoke test)")
     parser.add_argument("--resume", action="store_true", help="continue the run in run_dir instead of starting over")
+    parser.add_argument("--branch-from", type=Path, help="wsd: a trunk checkpoint (ckpt_epochNNN.pt) to decay from")
+    parser.add_argument("--decay-epochs", type=int, help="wsd: epochs over which a branch decays the LR to zero")
     return parser.parse_args()
+
+
+def lr_multiplier(
+    step: int,
+    kind: str,
+    warmup_steps: int,
+    total_steps: int = 0,
+    decay_start: int | None = None,
+    decay_steps: int | None = None,
+) -> float:
+    """LR multiplier after `step` optimizer steps.
+
+    cosine: linear warmup, then cosine decay to 0 at total_steps (v1-v3).
+    wsd: linear warmup, then constant -- the stable phase. A branch sets
+    decay_start/decay_steps: from decay_start the multiplier falls as
+    1 - sqrt(progress) to 0 over decay_steps (the "1-sqrt" cooldown of
+    Hagele et al. 2024, which matched cosine at a ~20% cooldown).
+    """
+    if step < warmup_steps:
+        return (step + 1) / warmup_steps
+    if kind == "cosine":
+        progress = (step - warmup_steps) / max(1, total_steps - warmup_steps)
+        return 0.5 * (1 + math.cos(math.pi * min(progress, 1.0)))
+    if kind == "wsd":
+        if decay_start is None or step < decay_start:
+            return 1.0
+        progress = (step - decay_start) / max(1, decay_steps or 1)
+        return max(0.0, 1.0 - math.sqrt(min(progress, 1.0)))
+    raise ValueError(f"unknown training.schedule {kind!r} (expected 'cosine' or 'wsd')")
 
 
 _EPOCH_LINE = re.compile(
@@ -94,6 +137,17 @@ def main() -> None:
     if args.run_dir:
         cfg["output"]["run_dir"] = args.run_dir
     tcfg = cfg["training"]
+    schedule = tcfg.get("schedule", "cosine")
+    if (args.branch_from is None) != (args.decay_epochs is None):
+        raise ValueError("--branch-from and --decay-epochs go together")
+    if args.branch_from is not None:
+        if schedule != "wsd":
+            raise ValueError("--branch-from needs training.schedule: wsd")
+        if args.resume:
+            raise ValueError("to continue an interrupted branch, rerun with --resume and its --run-dir only")
+        if not args.run_dir:
+            raise ValueError("a branch needs its own --run-dir (never the trunk's)")
+        tcfg["branch"] = {"from": str(args.branch_from), "decay_epochs": args.decay_epochs}
 
     random.seed(tcfg["seed"])
     torch.manual_seed(tcfg["seed"])
@@ -162,8 +216,8 @@ def main() -> None:
     )
 
     model_cfg = {**cfg["model"], "vocab_size": len(vocab)}
-    model = build_from_classifier(
-        Path(cfg["encoder"]["classifier_run"]), freeze_trunk_batchnorm=cfg["encoder"]["freeze_batchnorm"], **model_cfg
+    model = build_model(
+        {**model_cfg, "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]}, Path(cfg["encoder"]["classifier_run"])
     ).to(device)
     logger.info("model parameters: %d", sum(p.numel() for p in model.parameters()))
     trunk_params = list(model.trunk.parameters())
@@ -177,12 +231,11 @@ def main() -> None:
         weight_decay=tcfg["weight_decay"],
     )
     total_steps = tcfg["epochs"] * len(train_loader)
+    # Filled in by a wsd branch (fresh or resumed) once the trunk's step count is known.
+    decay = {"start": None, "steps": None}
 
     def lr_lambda(step: int) -> float:
-        if step < tcfg["warmup_steps"]:
-            return (step + 1) / tcfg["warmup_steps"]
-        progress = (step - tcfg["warmup_steps"]) / max(1, total_steps - tcfg["warmup_steps"])
-        return 0.5 * (1 + math.cos(math.pi * min(progress, 1.0)))
+        return lr_multiplier(step, schedule, tcfg["warmup_steps"], total_steps, decay["start"], decay["steps"])
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
     criterion = nn.CrossEntropyLoss(ignore_index=TOKEN_TO_ID[PAD], label_smoothing=tcfg["label_smoothing"])
@@ -203,16 +256,36 @@ def main() -> None:
         yaml.safe_dump(cfg, f)
 
     history, best, stale, start_epoch = [], -1.0, 0, 1
-    if args.resume:
+    end_epoch = tcfg["epochs"]
+    # A wsd branch: {"from", "from_epoch", "decay_start", "decay_steps", "end_epoch"}. Saved in
+    # last.pt, so --resume of an interrupted branch rebuilds the same decay.
+    branch = None
+
+    def load_full_state(path: Path) -> dict:
+        state = torch.load(path, map_location=device)
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        if "scaler" in state:
+            scaler.load_state_dict(state["scaler"])
+        return state
+
+    if args.branch_from is not None:
+        state = load_full_state(args.branch_from)
+        if state.get("branch"):
+            raise ValueError(f"{args.branch_from} is itself a decay branch; branch from a trunk checkpoint")
+        history = state["history"]
+        from_epoch = history[-1]["epoch"]
+        branch = {
+            "from": str(args.branch_from), "from_epoch": from_epoch, "decay_start": scheduler.last_epoch,
+            "decay_steps": args.decay_epochs * len(train_loader), "end_epoch": from_epoch + args.decay_epochs,
+        }
+    elif args.resume:
         last = run_dir / "last.pt"
         if last.exists():
-            state = torch.load(last, map_location=device)
-            model.load_state_dict(state["model"])
-            optimizer.load_state_dict(state["optimizer"])
-            scheduler.load_state_dict(state["scheduler"])
-            if "scaler" in state:
-                scaler.load_state_dict(state["scaler"])
+            state = load_full_state(last)
             history, best, stale = state["history"], state["best"], state["stale"]
+            branch = state.get("branch")
         else:
             # Legacy run: only the best weights exist. Resume from them with
             # the LR schedule fast-forwarded; AdamW's moment estimates restart
@@ -225,16 +298,24 @@ def main() -> None:
             best, stale = best_row["val_exact_match"], history[-1]["epoch"] - best_row["epoch"]
             if stale:
                 logger.warning("model.pt is from epoch %d, not the last logged epoch %d", best_row["epoch"], history[-1]["epoch"])
-            done = history[-1]["epoch"] * len(train_loader)
-            scheduler.last_epoch = done
-            for group, base_lr in zip(optimizer.param_groups, scheduler.base_lrs):
-                group["lr"] = base_lr * lr_lambda(done)
+            scheduler.last_epoch = history[-1]["epoch"] * len(train_loader)
+    if branch:
+        decay["start"], decay["steps"] = branch["decay_start"], branch["decay_steps"]
+        end_epoch = branch["end_epoch"]
+    if args.resume or branch:
+        # Re-derive the LR from the (possibly new) schedule at the restored step.
+        for group, base_lr in zip(optimizer.param_groups, scheduler.base_lrs):
+            group["lr"] = base_lr * lr_lambda(scheduler.last_epoch)
         start_epoch = history[-1]["epoch"] + 1
         train_loader.batch_sampler.epoch = start_epoch - 1  # keep the per-epoch shuffle sequence
-        logger.info("resuming at epoch %d (best val_exact=%.4f, stale=%d, lr=%.2e)",
-                    start_epoch, best, stale, optimizer.param_groups[1]["lr"])
+        logger.info("%s at epoch %d (best val_exact=%.4f, stale=%d, lr=%.2e)%s",
+                    "resuming" if args.resume else "branching", start_epoch, best, stale,
+                    optimizer.param_groups[1]["lr"],
+                    f"  decay to 0 by epoch {end_epoch}" if branch else "")
 
-    for epoch in range(start_epoch, tcfg["epochs"] + 1):
+    checkpoint_every = tcfg.get("checkpoint_every")
+    patience = tcfg.get("early_stopping_patience")
+    for epoch in range(start_epoch, end_epoch + 1):
         model.train()
         start, running, steps = time.time(), 0.0, 0
         for images, mask, tgt_in, tgt_out in train_loader:
@@ -269,13 +350,20 @@ def main() -> None:
         metrics = evaluate(model, val_loader, device, eval_criterion, vocab)
         if device.type == "mps":
             torch.mps.empty_cache()
-        row = {"epoch": epoch, "train_loss": running / max(steps, 1), **metrics, "epoch_seconds": time.time() - start}
+        row = {"epoch": epoch, "train_loss": running / max(steps, 1), **metrics, "epoch_seconds": time.time() - start,
+               "lr": optimizer.param_groups[1]["lr"]}
+        if branch:
+            row["phase"] = "decay"
         history.append(row)
         logger.info(
             "epoch %d  train_loss=%.4f  val_loss=%.4f  val_exact=%.4f  (%.0fs)",
             epoch, row["train_loss"], row["val_loss"], row["val_exact_match"], row["epoch_seconds"],
         )
-        if metrics["val_exact_match"] > best:
+        if branch:
+            # A branch's model is its end-of-decay weights (the model for its epoch budget), not the best epoch.
+            best = metrics["val_exact_match"]
+            torch.save(model.state_dict(), run_dir / "model.pt")
+        elif metrics["val_exact_match"] > best:
             best, stale = metrics["val_exact_match"], 0
             torch.save(model.state_dict(), run_dir / "model.pt")
             logger.info("  new best val_exact=%.4f -> saved", best)
@@ -283,9 +371,12 @@ def main() -> None:
             stale += 1
         torch.save({
             "model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-            "scaler": scaler.state_dict(), "history": history, "best": best, "stale": stale,
+            "scaler": scaler.state_dict(), "history": history, "best": best, "stale": stale, "branch": branch,
         }, run_dir / "last.pt")
-        if stale >= tcfg["early_stopping_patience"]:
+        if checkpoint_every and not branch and epoch % checkpoint_every == 0:
+            shutil.copyfile(run_dir / "last.pt", run_dir / f"ckpt_epoch{epoch:03d}.pt")
+            logger.info("  checkpoint ckpt_epoch%03d.pt (lr=%.2e)", epoch, row["lr"])
+        if patience and not branch and stale >= patience:
             logger.info("early stopping")
             break
 
@@ -298,6 +389,8 @@ def main() -> None:
         "param_count": sum(p.numel() for p in model.parameters()),
         "total_training_seconds": sum(r["epoch_seconds"] for r in history),
         "device": str(device),
+        "schedule": schedule,
+        "branch": branch,
     }, indent=2))
 
 
