@@ -4,11 +4,14 @@ Handwritten math to LaTeX. You write an expression on a browser canvas, and
 an image-to-LaTeX transformer reads it straight from the pixels. It handles
 superscripts, subscripts, nested scripts and fractions.
 
-On 8,614 held-out expressions written by real people, **58% come back as
+On 8,614 held-out expressions written by real people, **64% come back as
 exactly the right LaTeX**. On the standard **CROHME 2014** benchmark the
-figure is **69.7%**, the highest exact match we have found for any published
-model of comparable size (7.6M parameters); see
-[Compared with published models](#compared-with-published-models).
+figure is **74.5%** with v4 (13.0M parameters). The smaller v3 (7.6M
+parameters) scores 69.7%, which is already the highest exact match we have
+found for any published model of comparable size; see
+[Compared with published models](#compared-with-published-models). How each
+version was improved, and why, is in
+[`docs/OPTIMIZATION.md`](docs/OPTIMIZATION.md).
 
 <p align="center">
   <img src="docs/images/app-screenshot.webp" width="720"
@@ -52,13 +55,56 @@ v2 and v3 keep this pipeline and add three things:
 v3 is v2's model and data trained for 30 epochs instead of 9
 ([`configs/im2latex_v3.yaml`](configs/im2latex_v3.yaml)).
 
+v4 replaces the small CNN encoder with a **DenseNet-B** encoder, the
+standard in published handwritten-math models: growth rate 32, stride 8,
+5.3M parameters. It is trained for **100 epochs** on a warmup–stable–decay
+schedule ([`configs/wsd/dn32_s8.yaml`](configs/wsd/dn32_s8.yaml)). Data,
+decoder and hyperparameters are v3's. A capacity check picked the encoder
+and an epoch study picked the length; both are documented in
+[`docs/OPTIMIZATION.md`](docs/OPTIMIZATION.md).
+
 ## Results
 
 These are scores on the test split, which was used only for this
 evaluation. Exact match means the whole canonical token sequence is correct.
 Brackets give 95% bootstrap confidence intervals.
 
-### v3 (current)
+### v4 (current)
+
+The full report is in
+[`experiments/expression_benchmark/im2latex_v4/report.md`](experiments/expression_benchmark/im2latex_v4/report.md).
+
+| Test set | n | v4 exact match | Structure match | Token edit rate | v3 exact match |
+|---|---:|---:|---:|---:|---:|
+| **Human handwriting** (MathWriting + CROHME) | 8614 | **64.1%** [63–65] | 86.0% | 0.059 | 57.8% |
+| MathWriting (human) | 7633 | 62.7% [62–64] | 85.7% | 0.058 | 56.3% |
+| **CROHME 2014 test set** | 981 | **74.5%** [72–77] | 88.8% | 0.068 | 69.7% |
+| Synthetic (HASYv2 glyphs)¹ | 1500 | 84.9% [83–87] | 97.0% | 0.015 | 82.0% |
+
+¹ Scored from the pre-normalized test images, as for v3 (see below).
+
+| By structure (human only) | n | v4 exact | v3 exact |
+|---|---:|---:|---:|
+| Flat | 1635 | 72.7% | 67.2% |
+| Single-level scripts | 4207 | 62.1% | 56.1% |
+| Nested scripts | 341 | 46.3% | 39.6% |
+| Fractions | 2236 | 65.0% | 58.1% |
+| Matrices | 195 | 54.4% | 46.2% |
+
+- **Training.** A constant-learning-rate trunk ran for 80 epochs. The final
+  model branches from it at epoch 80 and decays the learning rate to zero
+  over 20 more epochs: 19 h on an RTX 2080 with mixed precision.
+- **Why 100 epochs.** An epoch study scored budgets from 10 to 100 epochs on
+  the full human validation set (16,335 expressions). 100 was best at
+  72.35%, and 80 epochs fell 2.3 standard errors short. Validation loss was
+  flat from 80 to 100 epochs, so longer training would add little.
+- **Fit.** It scores 88.6% on its MathWriting training data against 72.4%
+  on validation. The gap widens after 50 epochs, but validation still rose at
+  every budget, so it isn't overfitting yet.
+- **Latency.** Median latency is 106 ms per expression with beam search at
+  batch size 1 on the GPU.
+
+### v3
 
 The full report is in
 [`experiments/expression_benchmark/im2latex_v3/report.md`](experiments/expression_benchmark/im2latex_v3/report.md).
@@ -95,10 +141,12 @@ human-written validation data only.
 
 On the CROHME 2014 test set, the standard benchmark for handwritten
 mathematical expression recognition, v3 scores higher than every published
-model of comparable size that we found:
+model of comparable size that we found. v4 adds about 5 points at a bit
+more than its size:
 
 | Model | Size | CROHME 2014 exact match |
 |---|---|---:|
+| **LaTeXVision v4** (this repo) | **13.0M params**, DenseNet + transformer | **74.5%** [72–77] |
 | **LaTeXVision v3** (this repo) | **7.6M params** | **69.7%** [67–73] |
 | [PosFormer](https://arxiv.org/abs/2407.07764) (ECCV 2024) | DenseNet + transformer, ~6–10M | 62.7% |
 | [TAMER](https://www.arxiv.org/pdf/2408.08578) (AAAI 2025) | DenseNet + transformer, ~6–10M | 61.2% |
@@ -110,7 +158,9 @@ model of comparable size that we found:
 paper. The Gemini figure is worked out from the margin that paper reports.
 
 Even the lower end of v3's confidence interval (67%) is above the best of
-these small models. How to read the comparison:
+these small models. v4 is the stronger model, but at 13.0M parameters it is
+somewhat larger than they are, so v3 is the size-matched comparison. How to
+read the comparison:
 - **Training data differs.** The small models above train on CROHME's ~8.8k
   training expressions. v3 also trains on MathWriting's human and synthetic
   ink and on HASYv2-based synthetic expressions.
@@ -119,7 +169,8 @@ these small models. How to read the comparison:
   (`src/data/latex_tokenizer.py`). The papers report ExpRate on CROHME's
   official labels.
 - **5 test expressions are missing.** The set is 981 of the 986 CROHME 2014
-  test expressions. Counting the 5 missing ones as errors gives 69.3%.
+  test expressions. Counting the 5 missing ones as errors gives 69.3% for
+  v3 and 74.1% for v4.
 - **The test set holds whole equations, not isolated symbols.** The median
   length is 14 LaTeX tokens and the longest is 208, for example
   `\sum^{100}_{k=2}(-1)^{k}\frac{1}{k^{2}}`.
@@ -182,8 +233,8 @@ The trained weights are published as a
 under **CC BY-NC-SA 4.0**, for non-commercial use only (see
 [License notes](#license-notes)). The archive extracts into `models/`:
 `im2latex_v1` (the transformer) and `symbol_classifier_v1` (the stage-1
-encoder classifier). The release has the v1 weights only; the v3 weights
-haven't been published yet.
+encoder classifier). The release has the v1 weights only; the v3 and v4
+weights haven't been published yet.
 
 ```bash
 curl -LO https://github.com/ryanwhitford/LaTeXVision/releases/download/v1.0/latexvision-models-v1.tar.gz
@@ -214,6 +265,14 @@ python -m src.training.train_im2latex --resume          # continue an interrupte
 python -m src.data.build_dataset_v2
 python -m src.training.train_im2latex --config configs/im2latex_v3.yaml
 
+# 3c. v4 instead: DenseNet encoder on a warmup-stable-decay schedule. Train
+#     the constant-LR trunk for 80 epochs, then branch from its epoch-80
+#     checkpoint and decay over 20 epochs (about 19 h on an RTX 2080)
+python -m src.training.train_im2latex --config configs/wsd/dn32_s8.yaml --epochs 80
+python -m src.training.train_im2latex --config configs/wsd/dn32_s8.yaml \
+    --branch-from models/im2latex_wsd/dn32_s8/trunk/ckpt_epoch080.pt \
+    --decay-epochs 20 --run-dir models/im2latex_wsd/dn32_s8/T100
+
 # 4. Evaluate on the test split and render the report
 python -m src.evaluation.expression_benchmark
 python -m src.evaluation.benchmark_report \
@@ -224,7 +283,10 @@ uvicorn src.api.main:app --port 8000
 ```
 
 Then open `http://127.0.0.1:8000/expression.html`. Open the served URL, not
-the HTML file from disk: the page calls the API with relative paths.
+the HTML file from disk: the page calls the API with relative paths. The
+server loads `models/im2latex_v2` by default; to serve another run, such as
+v4, set `LATEXVISION_TRANSFORMER_DIR` to its run directory
+(`models/im2latex_wsd/dn32_s8/T100`) before starting it.
 
 ## Vocabulary and tokenizer
 
