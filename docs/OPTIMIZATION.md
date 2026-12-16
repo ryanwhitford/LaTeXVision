@@ -10,14 +10,19 @@ has the reasoning behind them.
 | v1 | Original: CNN + 4-layer decoder, 33-token vocabulary | 50.9% (n=165)¹ | 49.0% (n=98)¹ |
 | v2 | 221-token vocabulary, context encoder, lighter regularization, 9 epochs | 41.6% | 55.1% |
 | v3 | v2 trained for 30 epochs | **57.8%** | **69.7%** |
-| v4 (in progress) | DenseNet encoder (growth 32, stride 8), WSD schedule, 100 epochs chosen by the study | not yet run² | not yet run² |
+| v4 | DenseNet encoder (growth 32, stride 8), WSD schedule, 100 epochs chosen by the study | **64.1%**² | **74.5%**² |
 
 ¹ v1 was only scored on expressions inside its 33-token vocabulary, so its
 numbers aren't comparable with later rows. v2's lower human score covers
 all 8,614 human test expressions, most of which v1 couldn't represent at all.
 
-² The test benchmark hasn't been run on v4 yet. On the full validation set
-(greedy decoding), v4 scores 72.35% against v3's 64.12%. See section 5.3.
+² v4 test numbers use the same protocol as v3: all 8,614 human test
+expressions, beam search width 5. The 95% confidence intervals are 63–65%
+(all) and 72–77% (CROHME 2014). v4 beats v3 on every structure category.
+Median latency is 106 ms against v3's 95 ms. Full report:
+`experiments/expression_benchmark/im2latex_v4/report.md`. On the validation
+set (greedy decoding), v4 scores 72.35% against v3's 64.12% (section 5.3).
+v4's hyperparameters are still v3's: the search in section 6 hasn't run.
 
 ---
 
