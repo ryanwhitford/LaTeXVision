@@ -20,8 +20,6 @@ data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
-data/synthetic/*
-!data/synthetic/.gitkeep
 models/*/
 !models/.gitkeep
 
@@ -40,3 +38,8 @@ runs/
 
 # local dev-server launcher config (machine-specific paths)
 .claude/launch.json
+
+# local, machine-specific notes and transfer bundles
+docs/TRAINING_ON_PC.md
+docs/linkedin/
+*.tar

@@ -76,7 +76,7 @@ directly.
 
 `train_classifier.py`'s `history.json` records per-epoch loss/accuracy but
 not wall-clock time, and no total training duration is saved anywhere.
-Section 2 of the optimization brief explicitly asks for this. **Fixed**:
+Training time is part of every experiment record. **Fixed**:
 `history.json` entries now include `epoch_seconds`, and `summary.json`
 includes `total_training_seconds` (see the training-loop patch alongside
 this audit). The existing baseline's time above is an estimate from log
@@ -87,8 +87,8 @@ have exact figures.
 ## Finding 4: evaluate_classifier.py doesn't report weighted F1 or full
 per-class precision/recall
 
-Only per-class *accuracy* was computed. Section 2 asks for per-class
-precision/recall and weighted F1 too — accuracy alone hides
+Only per-class *accuracy* was computed. Per-class precision/recall and
+weighted F1 are needed too — accuracy alone hides
 precision/recall asymmetries (e.g. `x` has recall 0.600 but precision only
 0.261: the model both misses real `x`s *and* falsely calls other things
 `x`, which per-class accuracy alone doesn't distinguish). Computed for the
@@ -117,12 +117,12 @@ unique, no image can appear in two splits. This doesn't rule out *visually*
 near-duplicate handwriting from the same contributor appearing in both
 train and test (HASYv2's `user_id` column isn't used for splitting), which
 is a softer, harder-to-fully-rule-out risk — noted for the dataset-integrity
-pass (Section 3), not resolved here.
+pass, not resolved here.
 
-## Not yet audited (deferred to their own sections)
+## Not yet audited (deferred to their own passes)
 
 - Dataset integrity in depth (corrupted/blank images, per-class visual
-  samples) — Section 3, next.
+  samples) — next, in [`dataset_integrity/`](../dataset_integrity/INTEGRITY_REPORT.md).
 - Class imbalance strategy justification beyond what Phase 1 already
   compared (`weighted_sampler` vs `class_weights` vs `none` was tested
   then; not re-litigated here unless the crop_to_content fix changes the

@@ -1,4 +1,4 @@
-# Error Analysis (Sections 14-15)
+# Error Analysis
 
 Run against `models/symbol_classifier_v1` (post-Experiment-1), test split,
 28 total errors out of 1,313 examples (2.1% error rate). Script:
@@ -111,13 +111,13 @@ meaningfully skewed FP/FN ratio.
 **`x` ↔ `times`** (the real, recurring issue):
 1. Inspected — visually near-identical single-symbol crossings in many
    cases (confirmed again independently in the live browser handwriting
-   test, Sections 19-21).
+   test, [`browser_handwriting/`](../browser_handwriting/RESULTS.md)).
 2. Why: genuine visual ambiguity in isolated, single-character context;
    not a labeling or preprocessing artifact.
 3. Preprocessing: already tested (Experiment 1) — improved overall
    accuracy/robustness substantially but didn't resolve this specific pair,
    as expected (it's not a framing/scale problem).
-4. Augmentation: next item on the shortlist (Section 7) — will check
+4. Augmentation: next item on the shortlist — will check
    whether stroke-width/shear variation changes this specific pair's
    confusion rate, though there's no strong reason to expect a large effect
    since the ambiguity is about symbol identity, not augmentation-covered

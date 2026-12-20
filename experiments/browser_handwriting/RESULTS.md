@@ -1,7 +1,7 @@
-# Browser Handwriting Test (Sections 19-21)
+# Browser Handwriting Test
 
 17 symbols drawn live through the actual canvas at `http://127.0.0.1:8731`
-using the Claude Code browser tool's mouse-drag primitive, posted through
+using scripted mouse drags, posted through
 the real frontend → FastAPI → `SymbolPredictor` pipeline — genuinely new
 strokes, not perturbations of existing HASYv2 images. Raw data:
 [`results.json`](results.json).

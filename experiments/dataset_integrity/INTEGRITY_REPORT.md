@@ -1,4 +1,4 @@
-# Dataset Integrity Report (Section 3)
+# Dataset Integrity Report
 
 Run against the 26-class HASYv2 subset, 8,748 images. Script:
 [`check_dataset_integrity.py`](check_dataset_integrity.py), raw output:
