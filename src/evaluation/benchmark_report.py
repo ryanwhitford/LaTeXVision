@@ -36,8 +36,10 @@ def _pct(v: float) -> str:
 
 def _row(label: str, g: dict) -> str:
     lo, hi = g["exact_ci95"]
-    return (f"| {label} | {g['n']} | {_pct(g['exact'])} [{lo:.0%}–{hi:.0%}] | "
-            f"{_pct(g['structure_exact'])} | {g['edit_rate']:.3f} |\n")
+    return (
+        f"| {label} | {g['n']} | {_pct(g['exact'])} [{lo:.0%}–{hi:.0%}] | "
+        f"{_pct(g['structure_exact'])} | {g['edit_rate']:.3f} |\n"
+    )
 
 
 def render(summary: dict) -> str:
@@ -54,10 +56,13 @@ def render(summary: dict) -> str:
     lines.append("\n## By structure (human handwriting only)\n\n" + head)
     lines += [_row(label, groups[f"human|{st}"]) for st, label in STRUCTURES if f"human|{st}" in groups]
     err = groups["ALL|ALL"]["errors"]
-    lines.append("\n## Error buckets (all test expressions)\n\n| missing symbols | extra symbols | wrong symbols | wrong structure |\n"
-                 "|---:|---:|---:|---:|\n"
-                 f"| {err.get('missing_symbols', 0)} | {err.get('extra_symbols', 0)} | "
-                 f"{err.get('wrong_symbols', 0)} | {err.get('wrong_structure', 0)} |\n")
+    lines.append(
+        "\n## Error buckets (all test expressions)\n\n"
+        "| missing symbols | extra symbols | wrong symbols | wrong structure |\n"
+        "|---:|---:|---:|---:|\n"
+        f"| {err.get('missing_symbols', 0)} | {err.get('extra_symbols', 0)} | "
+        f"{err.get('wrong_symbols', 0)} | {err.get('wrong_structure', 0)} |\n"
+    )
     decoding = f"beam search, width {summary['beam_size']}" if summary.get("beam_size", 1) > 1 else "greedy decoding"
     lines.append(f"\nMedian latency per expression (batch 1, {decoding}): {summary['latency_ms_median']:.1f} ms\n")
     return "".join(lines)

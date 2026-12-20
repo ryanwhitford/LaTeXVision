@@ -88,7 +88,6 @@ def test_history_from_log_rebuilds_epochs_for_legacy_resume(tmp_path):
     assert history_from_log(tmp_path / "missing.log") == []
 
 
-
 def test_cross_attention_gives_one_distribution_per_token_and_restores_the_decoder():
     model = _small_model().eval()
     images, mask = torch.randn(1, 1, 32, 96), torch.ones(1, 32, 96, dtype=torch.bool)
@@ -98,8 +97,9 @@ def test_cross_attention_gives_one_distribution_per_token_and_restores_the_decod
     assert attn.shape == (3, 8, 24)  # (tokens, H/4, W/4)
     assert torch.allclose(attn.sum(dim=(1, 2)), torch.ones(3), atol=1e-5)
     # The temporary need_weights patch must not leak into normal decoding.
-    assert all("forward_with_weights" not in repr(l.multihead_attn.forward) for l in model.decoder.layers)
+    assert all("forward_with_weights" not in repr(layer.multihead_attn.forward) for layer in model.decoder.layers)
     assert model.greedy_decode(images, mask, max_len=6) == before
+
 
 _RUN_DIR = Path(__file__).resolve().parent.parent / "models/im2latex_v1"
 _MANIFEST = Path(__file__).resolve().parent.parent / "data/processed/expressions/manifest.jsonl"
@@ -133,13 +133,22 @@ def test_trained_checkpoint_accuracy_floor_on_human_test_set():
 def test_context_encoder_keeps_the_decoder_memory_grid():
     images, mask = torch.randn(2, 1, 52, 100), torch.ones(2, 52, 100, dtype=torch.bool)
     for stride in (4, 8):
-        model = Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128,
-                              num_encoder_layers=2, encoder_stride=stride).eval()
+        model = Im2LatexModel(
+            _untrained_trunk(),
+            d_model=64,
+            num_layers=1,
+            nhead=4,
+            dim_feedforward=128,
+            num_encoder_layers=2,
+            encoder_stride=stride,
+        ).eval()
         memory, pad = model.encode(images, mask)
         assert memory.shape == (2, (52 // 4) * (100 // 4), 64) and pad.shape == memory.shape[:2]
     # num_encoder_layers=0 is exactly v1: same parameters, so v1 checkpoints load.
     assert set(_small_model().state_dict()) == set(
-        Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128, num_encoder_layers=0).state_dict()
+        Im2LatexModel(
+            _untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128, num_encoder_layers=0
+        ).state_dict()
     )
 
 
@@ -166,8 +175,9 @@ def test_residual_trunk_blocks_start_as_identity_and_keep_the_grid():
     torch.manual_seed(0)
     base = Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128).eval()
     torch.manual_seed(0)
-    deep = Im2LatexModel(_untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128,
-                         trunk_res_blocks=2).eval()
+    deep = Im2LatexModel(
+        _untrained_trunk(), d_model=64, num_layers=1, nhead=4, dim_feedforward=128, trunk_res_blocks=2
+    ).eval()
     deep.load_state_dict({**deep.state_dict(), **base.state_dict()})
     images, mask = torch.rand(2, 1, 32, 64), torch.ones(2, 32, 64, dtype=torch.bool)
     (m0, p0), (m1, p1) = base.encode(images, mask), deep.encode(images, mask)
@@ -226,9 +236,19 @@ def test_build_model_densenet_masks_padding_and_reloads(tmp_path):
     from src.models.im2latex import build_model
     from src.recognition.transformer_engine import TransformerRecognizer
 
-    cfg = dict(d_model=64, num_layers=1, nhead=4, dim_feedforward=128, max_len=32, num_encoder_layers=1,
-               encoder_type="densenet", densenet_growth_rate=4, densenet_layers=2, vocab_size=len(VOCAB),
-               freeze_trunk_batchnorm=False)
+    cfg = dict(
+        d_model=64,
+        num_layers=1,
+        nhead=4,
+        dim_feedforward=128,
+        max_len=32,
+        num_encoder_layers=1,
+        encoder_type="densenet",
+        densenet_growth_rate=4,
+        densenet_layers=2,
+        vocab_size=len(VOCAB),
+        freeze_trunk_batchnorm=False,
+    )
     model = build_model(cfg).eval()
     images, mask = torch.rand(2, 1, 64, 128), torch.ones(2, 64, 128, dtype=torch.bool)
     mask[1, :, 64:] = False

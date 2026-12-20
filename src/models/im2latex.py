@@ -89,10 +89,14 @@ class _DenseBottleneck(nn.Module):
         super().__init__()
         inter = 4 * growth_rate
         self.body = nn.Sequential(
-            nn.Conv2d(in_channels, inter, kernel_size=1, bias=False), nn.BatchNorm2d(inter), nn.ReLU(inplace=True),
+            nn.Conv2d(in_channels, inter, kernel_size=1, bias=False),
+            nn.BatchNorm2d(inter),
+            nn.ReLU(inplace=True),
             nn.Dropout(dropout),
-            nn.Conv2d(inter, growth_rate, kernel_size=3, padding=1, bias=False), nn.BatchNorm2d(growth_rate),
-            nn.ReLU(inplace=True), nn.Dropout(dropout),
+            nn.Conv2d(inter, growth_rate, kernel_size=3, padding=1, bias=False),
+            nn.BatchNorm2d(growth_rate),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -106,8 +110,10 @@ class _DenseTransition(nn.Module):
     def __init__(self, in_channels: int, out_channels: int, dropout: float, pool: bool) -> None:
         super().__init__()
         self.body = nn.Sequential(
-            nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False), nn.BatchNorm2d(out_channels),
-            nn.ReLU(inplace=True), nn.Dropout(dropout),
+            nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False),
+            nn.BatchNorm2d(out_channels),
+            nn.ReLU(inplace=True),
+            nn.Dropout(dropout),
         )
         self.pool = pool
 
@@ -138,15 +144,23 @@ class DenseNetEncoder(nn.Module):
     trunk there are no single-symbol statistics to protect, so its
     BatchNorm trains normally (freeze_trunk_batchnorm must be False)."""
 
-    def __init__(self, growth_rate: int = 24, num_layers: int = 16, reduction: float = 0.5,
-                 dropout: float = 0.2, stride: int = 16) -> None:
+    def __init__(
+        self,
+        growth_rate: int = 24,
+        num_layers: int = 16,
+        reduction: float = 0.5,
+        dropout: float = 0.2,
+        stride: int = 16,
+    ) -> None:
         super().__init__()
         if stride not in (8, 16):
             raise ValueError("DenseNetEncoder stride must be 8 or 16")
         channels = 2 * growth_rate
         layers: list[nn.Module] = [
-            nn.Conv2d(1, channels, kernel_size=7, stride=2, padding=3, bias=False), nn.BatchNorm2d(channels),
-            nn.ReLU(inplace=True), nn.MaxPool2d(2, ceil_mode=True),
+            nn.Conv2d(1, channels, kernel_size=7, stride=2, padding=3, bias=False),
+            nn.BatchNorm2d(channels),
+            nn.ReLU(inplace=True),
+            nn.MaxPool2d(2, ceil_mode=True),
         ]
         for block in range(3):
             for _ in range(num_layers):
@@ -221,7 +235,8 @@ class Im2LatexModel(nn.Module):
         # self.trunk so it trains at the full LR and its norms aren't frozen.
         self.trunk_extra = (
             nn.Sequential(*[ResidualConvBlock(self.trunk_channels) for _ in range(trunk_res_blocks)])
-            if trunk_res_blocks else None
+            if trunk_res_blocks
+            else None
         )
         self.proj = nn.Conv2d(self.trunk_channels, d_model, kernel_size=1)
         self.pos2d = PositionalEncoding2D(d_model)
@@ -247,9 +262,7 @@ class Im2LatexModel(nn.Module):
         self.embed = nn.Embedding(vocab_size, d_model, padding_idx=TOKEN_TO_ID[PAD])
         self.register_buffer("pos1d", _sinusoid(max_len, d_model), persistent=False)
         self.dec_dropout = nn.Dropout(dropout)
-        layer = nn.TransformerDecoderLayer(
-            d_model, nhead, dim_feedforward, dropout, batch_first=True, norm_first=True
-        )
+        layer = nn.TransformerDecoderLayer(d_model, nhead, dim_feedforward, dropout, batch_first=True, norm_first=True)
         self.decoder = nn.TransformerDecoder(layer, num_layers, norm=nn.LayerNorm(d_model))
         self.out = nn.Linear(d_model, vocab_size)
 
@@ -321,7 +334,9 @@ class Im2LatexModel(nn.Module):
         return self._decode_step(tgt_in, memory, memory_pad)
 
     @torch.no_grad()
-    def greedy_decode(self, images: torch.Tensor, image_mask: torch.Tensor, max_len: int | None = None) -> list[list[int]]:
+    def greedy_decode(
+        self, images: torch.Tensor, image_mask: torch.Tensor, max_len: int | None = None
+    ) -> list[list[int]]:
         max_len = min(max_len or self.max_len, self.max_len)
         memory, memory_pad = self.encode(images, image_mask)
         b = images.shape[0]
@@ -366,7 +381,9 @@ class Im2LatexModel(nn.Module):
             for _ in range(max_len - 1):
                 seqs = torch.tensor([s for s, _ in beams], dtype=torch.long, device=images.device)
                 n = len(beams)
-                logits = self._decode_step(seqs, memory[b : b + 1].expand(n, -1, -1), memory_pad[b : b + 1].expand(n, -1))[:, -1]
+                logits = self._decode_step(
+                    seqs, memory[b : b + 1].expand(n, -1, -1), memory_pad[b : b + 1].expand(n, -1)
+                )[:, -1]
                 logits[:, banned] = float("-inf")
                 logp = torch.log_softmax(logits.float(), dim=-1).cpu()
                 scores = torch.tensor([sc for _, sc in beams])[:, None] + logp
@@ -465,15 +482,21 @@ def build_model(model_cfg: dict, classifier_run_dir: Path | None = None) -> Im2L
     dn = {k: cfg.pop(k) for k in DENSENET_KEYS if k in cfg}
     if encoder_type == "densenet":
         trunk = DenseNetEncoder(
-            growth_rate=dn.get("densenet_growth_rate", 24), num_layers=dn.get("densenet_layers", 16),
-            dropout=dn.get("densenet_dropout", 0.2), stride=dn.get("densenet_stride", 16),
+            growth_rate=dn.get("densenet_growth_rate", 24),
+            num_layers=dn.get("densenet_layers", 16),
+            dropout=dn.get("densenet_dropout", 0.2),
+            stride=dn.get("densenet_stride", 16),
         )
         if cfg.get("freeze_trunk_batchnorm"):
             raise ValueError("a from-scratch DenseNet encoder must train its BatchNorm (freeze_batchnorm: false)")
     elif encoder_type == "classifier":
         if dn:
             raise ValueError(f"{sorted(dn)} only apply to encoder_type: densenet")
-        trunk = load_classifier_trunk(classifier_run_dir) if classifier_run_dir else SymbolClassifier(num_classes=1).features[:-1]
+        trunk = (
+            load_classifier_trunk(classifier_run_dir)
+            if classifier_run_dir
+            else SymbolClassifier(num_classes=1).features[:-1]
+        )
     else:
         raise ValueError(f"unknown encoder_type {encoder_type!r}")
     return Im2LatexModel(trunk, **cfg)

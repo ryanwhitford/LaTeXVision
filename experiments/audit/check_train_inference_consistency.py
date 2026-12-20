@@ -6,7 +6,7 @@ always calls crop_to_content() first. This script quantifies whether that
 matters: if HASYv2 images are already tightly cropped, crop_to_content on
 them should be close to a no-op. If not, train and serve see systematically
 different framing/scale for the same underlying image, which is exactly the
-kind of skew the optimization brief calls "extremely important".
+kind of train/serve skew that silently costs accuracy in production.
 
 Not a pytest test -- a one-time measurement, run manually and the output
 pasted into the audit report.
@@ -16,13 +16,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+from PIL import Image  # noqa: E402
+
 from src.data.hasy import load_dataset_config, load_labels  # noqa: E402
 from src.data.preprocessing import crop_to_content, get_transforms  # noqa: E402
-from PIL import Image  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 dataset_config = load_dataset_config(REPO_ROOT / "configs" / "dataset.yaml")
@@ -67,14 +67,15 @@ print(f"n images sampled: {len(sample)}  (no-ink: {n_no_ink})")
 print()
 print("Ink bounding-box fill ratio (max(h,w) / image_size=32), i.e. how much")
 print("of the native HASYv2 image the symbol's bounding box already occupies:")
-print(f"  mean={bbox_fill_ratios.mean():.3f}  median={np.median(bbox_fill_ratios):.3f}  "
-      f"min={bbox_fill_ratios.min():.3f}  max={bbox_fill_ratios.max():.3f}")
+print(
+    f"  mean={bbox_fill_ratios.mean():.3f}  median={np.median(bbox_fill_ratios):.3f}  "
+    f"min={bbox_fill_ratios.min():.3f}  max={bbox_fill_ratios.max():.3f}"
+)
 print(f"  p10={np.percentile(bbox_fill_ratios, 10):.3f}  p90={np.percentile(bbox_fill_ratios, 90):.3f}")
 print()
 print("Mean absolute pixel difference (normalized tensor space) between")
 print("'train/eval path' (raw resize) and 'inference path' (crop_to_content + resize)")
 print("for the SAME underlying image:")
-print(f"  mean={pixel_diffs.mean():.4f}  median={np.median(pixel_diffs):.4f}  "
-      f"max={pixel_diffs.max():.4f}")
+print(f"  mean={pixel_diffs.mean():.4f}  median={np.median(pixel_diffs):.4f}  max={pixel_diffs.max():.4f}")
 print(f"  fraction of images with diff > 0.05: {(pixel_diffs > 0.05).mean():.3f}")
 print(f"  fraction of images with diff > 0.15: {(pixel_diffs > 0.15).mean():.3f}")

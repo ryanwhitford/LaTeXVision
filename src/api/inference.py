@@ -45,7 +45,7 @@ class SymbolPredictor:
         self.transform = get_transforms(image_size, train=False, content_crop=content_crop)
 
     @classmethod
-    def load(cls, run_dir: str | Path, device: torch.device | None = None) -> "SymbolPredictor":
+    def load(cls, run_dir: str | Path, device: torch.device | None = None) -> SymbolPredictor:
         run_dir = Path(run_dir)
         with open(run_dir / "class_mapping.json") as f:
             class_mapping = json.load(f)

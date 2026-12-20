@@ -109,9 +109,16 @@ def history(run_dir: Path) -> list[dict]:
     return json.loads(h.read_text()) if h.exists() else []
 
 
-def make_objective(base_cfg: dict, study_dir: Path, rungs: list[int], decay: int,
-                   smoke: list[str] | None = None, eval_smoke: list[str] | None = None):
+def make_objective(
+    base_cfg: dict,
+    study_dir: Path,
+    rungs: list[int],
+    decay: int,
+    smoke: list[str] | None = None,
+    eval_smoke: list[str] | None = None,
+):
     smoke, eval_smoke = smoke or [], eval_smoke or []
+
     def objective(trial: optuna.Trial) -> float:
         p = suggest(trial, base_cfg)
         key = hashlib.sha1(json.dumps(p, sort_keys=True).encode()).hexdigest()[:10]
@@ -128,7 +135,19 @@ def make_objective(base_cfg: dict, study_dir: Path, rungs: list[int], decay: int
             done = len(history(stable))
             if done < rung:
                 resume = ["--resume"] if (stable / "last.pt").exists() else []
-                run(["-m", "src.training.train_im2latex", "--config", str(cfg_path), "--epochs", str(rung), *resume, *smoke], log)
+                run(
+                    [
+                        "-m",
+                        "src.training.train_im2latex",
+                        "--config",
+                        str(cfg_path),
+                        "--epochs",
+                        str(rung),
+                        *resume,
+                        *smoke,
+                    ],
+                    log,
+                )
             h = history(stable)
             for row in h[:rung]:  # (re)report every epoch so a resumed trial's curve is complete
                 trial.report(row["val_exact_match"], row["epoch"])
@@ -139,14 +158,44 @@ def make_objective(base_cfg: dict, study_dir: Path, rungs: list[int], decay: int
         final = tdir / f"T{rungs[-1] + decay:03d}"
         if not (final / "summary.json").exists():
             if (final / "last.pt").exists():
-                run(["-m", "src.training.train_im2latex", "--config", str(cfg_path), "--resume", "--run-dir", str(final), *smoke], log)
+                run(
+                    [
+                        "-m",
+                        "src.training.train_im2latex",
+                        "--config",
+                        str(cfg_path),
+                        "--resume",
+                        "--run-dir",
+                        str(final),
+                        *smoke,
+                    ],
+                    log,
+                )
             else:
-                run(["-m", "src.training.train_im2latex", "--config", str(cfg_path), "--branch-from", str(stable / "last.pt"),
-                     "--decay-epochs", str(decay), "--run-dir", str(final), *smoke], log)
+                run(
+                    [
+                        "-m",
+                        "src.training.train_im2latex",
+                        "--config",
+                        str(cfg_path),
+                        "--branch-from",
+                        str(stable / "last.pt"),
+                        "--decay-epochs",
+                        str(decay),
+                        "--run-dir",
+                        str(final),
+                        *smoke,
+                    ],
+                    log,
+                )
         run(["-m", "scripts.wsd_study", "eval", str(final), "--device", "cuda", *eval_smoke], log)
         ev = json.loads((final / "study_eval.json").read_text())
-        for k, v in (("val_mathwriting", ev["val"]["mathwriting_human"]["exact"]), ("val_crohme", ev["val"]["crohme"]["exact"]),
-                     ("train_mathwriting", ev["train"]["mathwriting_human"]["exact"]), ("val_loss", ev["val"]["human"]["loss"])):
+        for k, v in (
+            ("val_mathwriting", ev["val"]["mathwriting_human"]["exact"]),
+            ("val_crohme", ev["val"]["crohme"]["exact"]),
+            ("train_mathwriting", ev["train"]["mathwriting_human"]["exact"]),
+            ("val_loss", ev["val"]["human"]["loss"]),
+        ):
             trial.set_user_attr(k, v)
         # Space: keep the finished model, drop optimizer-state checkpoints.
         (stable / "last.pt").unlink(missing_ok=True)
@@ -159,26 +208,42 @@ def make_objective(base_cfg: dict, study_dir: Path, rungs: list[int], decay: int
 def write_summary(study: optuna.Study, study_dir: Path) -> None:
     rows = []
     for t in study.trials:
-        rows.append({"number": t.number, "state": t.state.name, "value": t.value, "params": t.params,
-                     "last_step": max(t.intermediate_values) if t.intermediate_values else None,
-                     "last_intermediate": t.intermediate_values[max(t.intermediate_values)] if t.intermediate_values else None,
-                     **t.user_attrs})
+        rows.append(
+            {
+                "number": t.number,
+                "state": t.state.name,
+                "value": t.value,
+                "params": t.params,
+                "last_step": max(t.intermediate_values) if t.intermediate_values else None,
+                "last_intermediate": t.intermediate_values[max(t.intermediate_values)]
+                if t.intermediate_values
+                else None,
+                **t.user_attrs,
+            }
+        )
     (study_dir / "trials.json").write_text(json.dumps(rows, indent=2))
     done = [r for r in rows if r["state"] == "COMPLETE"]
-    lines = ["| # | val exact (full) | lr | dropout | enc dropout / trunk lr | label smooth | weight decay | w MW synth | w CROHME | train MW | val loss |",
-             "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    lines = [
+        "| # | val exact (full) | lr | dropout | enc dropout / trunk lr | label smooth | weight decay "
+        "| w MW synth | w CROHME | train MW | val loss |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
     for r in sorted(done, key=lambda r: -r["value"]):
         p = r["params"]
         enc = p.get("densenet_dropout", p.get("trunk_lr_multiplier"))
-        lines.append(f"| {r['number']} | {r['value']:.2%} | {p['learning_rate']:.2e} | {p['dropout']:.3f} | {enc:.3f} | "
-                     f"{p['label_smoothing']:.3f} | {p['weight_decay']:.2e} | {p['w_mathwriting_synthetic']:.2f} | "
-                     f"{p['w_crohme']:.2f} | {r.get('train_mathwriting', float('nan')):.1%} | {r.get('val_loss', float('nan')):.4f} |")
+        lines.append(
+            f"| {r['number']} | {r['value']:.2%} | {p['learning_rate']:.2e} | {p['dropout']:.3f} | {enc:.3f} | "
+            f"{p['label_smoothing']:.3f} | {p['weight_decay']:.2e} | {p['w_mathwriting_synthetic']:.2f} | "
+            f"{p['w_crohme']:.2f} | {r.get('train_mathwriting', float('nan')):.1%} | "
+            f"{r.get('val_loss', float('nan')):.4f} |"
+        )
     pruned = sum(r["state"] == "PRUNED" for r in rows)
     lines.append(f"\n{len(done)} complete, {pruned} pruned, {len(rows) - len(done) - pruned} other.")
     try:
         imp = optuna.importance.get_param_importances(study)
-        lines.append("\nParameter importance (fANOVA over complete trials): "
-                     + ", ".join(f"{k} {v:.2f}" for k, v in imp.items()))
+        lines.append(
+            "\nParameter importance (fANOVA over complete trials): " + ", ".join(f"{k} {v:.2f}" for k, v in imp.items())
+        )
     except Exception as e:  # too few complete trials
         lines.append(f"\n(parameter importance unavailable: {e})")
     (study_dir / "trials.md").write_text("\n".join(lines) + "\n")
@@ -189,10 +254,14 @@ def main() -> None:
     ap.add_argument("--base-config", required=True)
     ap.add_argument("--study-dir", required=True)
     ap.add_argument("--trials", type=int, default=24, help="total trials in the study (including finished ones)")
-    ap.add_argument("--rungs", type=int, nargs="+", default=[4, 8, 12], help="stable-phase epochs at which to report/prune")
+    ap.add_argument(
+        "--rungs", type=int, nargs="+", default=[4, 8, 12], help="stable-phase epochs at which to report/prune"
+    )
     ap.add_argument("--decay", type=int, default=3, help="decay epochs for trials that reach the last rung")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--smoke", action="store_true", help="tiny data everywhere: tests the pipeline, results meaningless")
+    ap.add_argument(
+        "--smoke", action="store_true", help="tiny data everywhere: tests the pipeline, results meaningless"
+    )
     args = ap.parse_args()
     smoke = ["--max-train", "2000", "--max-val", "64"] if args.smoke else []
     eval_smoke = ["--val-samples", "64", "--train-samples", "64"] if args.smoke else []
@@ -201,7 +270,9 @@ def main() -> None:
     study_dir = Path(args.study_dir)
     study_dir.mkdir(parents=True, exist_ok=True)
     study = optuna.create_study(
-        study_name="im2latex", storage=f"sqlite:///{(study_dir / 'study.db').as_posix()}", load_if_exists=True,
+        study_name="im2latex",
+        storage=f"sqlite:///{(study_dir / 'study.db').as_posix()}",
+        load_if_exists=True,
         direction="maximize",
         sampler=optuna.samplers.TPESampler(seed=args.seed, multivariate=True, n_startup_trials=8),
         pruner=optuna.pruners.SuccessiveHalvingPruner(min_resource=args.rungs[0], reduction_factor=2),
@@ -214,24 +285,38 @@ def main() -> None:
         study.enqueue_trial(t.params, skip_if_exists=False)
     if not study.trials:
         study.enqueue_trial(baseline(base_cfg))
-    (study_dir / "search_space.json").write_text(json.dumps({
-        "base_config": args.base_config, "rungs": args.rungs, "decay": args.decay, "trials": args.trials,
-        "sampler": "TPE (multivariate, 8 random startup trials)", "pruner": "successive halving, reduction 2",
-        "objective": "full human validation exact match after decay (greedy)",
-    }, indent=2))
+    (study_dir / "search_space.json").write_text(
+        json.dumps(
+            {
+                "base_config": args.base_config,
+                "rungs": args.rungs,
+                "decay": args.decay,
+                "trials": args.trials,
+                "sampler": "TPE (multivariate, 8 random startup trials)",
+                "pruner": "successive halving, reduction 2",
+                "objective": "full human validation exact match after decay (greedy)",
+            },
+            indent=2,
+        )
+    )
 
     objective = make_objective(base_cfg, study_dir, args.rungs, args.decay, smoke, eval_smoke)
-    finished = lambda: sum(t.state in (optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED) for t in study.trials)
+    finished = lambda: sum(
+        t.state in (optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED) for t in study.trials
+    )
     while finished() < args.trials:
         study.optimize(objective, n_trials=1, catch=(RuntimeError,))
         write_summary(study, study_dir)
-        failed = [t for t in study.trials if t.state == optuna.trial.TrialState.FAIL and not t.user_attrs.get("interrupted")]
+        failed = [
+            t for t in study.trials if t.state == optuna.trial.TrialState.FAIL and not t.user_attrs.get("interrupted")
+        ]
         if len(failed) >= 3:
             raise SystemExit(f"{len(failed)} trials failed; stopping (see trial console.log files)")
     write_summary(study, study_dir)
     best = study.best_trial
-    (study_dir / "best.json").write_text(json.dumps({"number": best.number, "value": best.value, "params": best.params,
-                                                     **best.user_attrs}, indent=2))
+    (study_dir / "best.json").write_text(
+        json.dumps({"number": best.number, "value": best.value, "params": best.params, **best.user_attrs}, indent=2)
+    )
     print(f"best trial {best.number}: val exact {best.value:.2%}  {best.params}")
 
 

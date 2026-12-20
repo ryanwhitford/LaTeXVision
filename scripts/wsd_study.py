@@ -45,8 +45,13 @@ def _key(r: dict) -> str:
 
 def _score(model, vocab, recs, root, device, crit) -> dict:
     ds = ExpressionDataset(recs, root, augment=False, cache=False, vocab=vocab)
-    dl = DataLoader(ds, batch_sampler=BucketBatchSampler(ds.sizes(), 64, max_pixels=500_000, seed=0),
-                    collate_fn=collate, num_workers=4, persistent_workers=False)
+    dl = DataLoader(
+        ds,
+        batch_sampler=BucketBatchSampler(ds.sizes(), 64, max_pixels=500_000, seed=0),
+        collate_fn=collate,
+        num_workers=4,
+        persistent_workers=False,
+    )
     m = evaluate(model, dl, device, crit, vocab)
     return {"n": len(recs), "exact": m["val_exact_match"], "loss": m["val_loss"]}
 
@@ -90,8 +95,12 @@ def cmd_eval(args) -> None:
         result["seconds"] = time.time() - t0
         out.write_text(json.dumps(result, indent=2))
         v, t = result["val"]["human"], result["train"]
-        print(f"{run_dir}: val_human exact={v['exact']:.2%} loss={v['loss']:.4f} | train "
-              + " ".join(f"{s}={t[s]['exact']:.1%}" for s in TRAIN_SOURCES) + f"  ({result['seconds']:.0f}s)", flush=True)
+        print(
+            f"{run_dir}: val_human exact={v['exact']:.2%} loss={v['loss']:.4f} | train "
+            + " ".join(f"{s}={t[s]['exact']:.1%}" for s in TRAIN_SOURCES)
+            + f"  ({result['seconds']:.0f}s)",
+            flush=True,
+        )
 
 
 def _budget(run_dir: Path) -> int:
@@ -113,15 +122,23 @@ def cmd_report(args) -> None:
             continue
         ev = json.loads((d / "study_eval.json").read_text())
         hist = json.loads((d / "history.json").read_text())
-        rows.append({
-            "budget": _budget(d), "run_dir": str(d),
-            "val_exact": ev["val"]["human"]["exact"], "val_loss": ev["val"]["human"]["loss"],
-            "val_mw": ev["val"]["mathwriting_human"]["exact"], "val_crohme": ev["val"]["crohme"]["exact"],
-            "train_mw": ev["train"]["mathwriting_human"]["exact"], "train_crohme": ev["train"]["crohme"]["exact"],
-            "train_mw_loss": ev["train"]["mathwriting_human"]["loss"],
-            "train_mw_syn": ev["train"]["mathwriting_synthetic"]["exact"], "train_hasy": ev["train"]["hasy_synth"]["exact"],
-            "n_val": ev["val"]["human"]["n"], "hours": sum(r["epoch_seconds"] for r in hist) / 3600,
-        })
+        rows.append(
+            {
+                "budget": _budget(d),
+                "run_dir": str(d),
+                "val_exact": ev["val"]["human"]["exact"],
+                "val_loss": ev["val"]["human"]["loss"],
+                "val_mw": ev["val"]["mathwriting_human"]["exact"],
+                "val_crohme": ev["val"]["crohme"]["exact"],
+                "train_mw": ev["train"]["mathwriting_human"]["exact"],
+                "train_crohme": ev["train"]["crohme"]["exact"],
+                "train_mw_loss": ev["train"]["mathwriting_human"]["loss"],
+                "train_mw_syn": ev["train"]["mathwriting_synthetic"]["exact"],
+                "train_hasy": ev["train"]["hasy_synth"]["exact"],
+                "n_val": ev["val"]["human"]["n"],
+                "hours": sum(r["epoch_seconds"] for r in hist) / 3600,
+            }
+        )
     rows.sort(key=lambda r: r["budget"])
     if not rows:
         raise SystemExit(f"no evaluated branches under {study}")
@@ -135,20 +152,29 @@ def cmd_report(args) -> None:
         r["gap_mw"] = r["train_mw"] - r["val_mw"]
 
     lines = [
-        "| epochs | val exact (human, full) | val loss | train exact MW human | gap (train-val, MW) | train exact CROHME | train exact MW synth | train exact HASY |",
+        "| epochs | val exact (human, full) | val loss | train exact MW human | gap (train-val, MW) "
+        "| train exact CROHME | train exact MW synth | train exact HASY |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
         mark = " **<- chosen**" if r is chosen else (" (best)" if r is best else "")
-        lines.append(f"| {r['budget']}{mark} | {r['val_exact']:.2%} | {r['val_loss']:.4f} | {r['train_mw']:.1%} | "
-                     f"{r['gap_mw']*100:+.1f} pts | {r['train_crohme']:.1%} | {r['train_mw_syn']:.1%} | {r['train_hasy']:.1%} |")
+        lines.append(
+            f"| {r['budget']}{mark} | {r['val_exact']:.2%} | {r['val_loss']:.4f} | {r['train_mw']:.1%} | "
+            f"{r['gap_mw'] * 100:+.1f} pts | {r['train_crohme']:.1%} | {r['train_mw_syn']:.1%} | "
+            f"{r['train_hasy']:.1%} |"
+        )
     summary = {
-        "rows": rows, "best_budget": best["budget"], "chosen_budget": chosen["budget"], "one_se": se,
+        "rows": rows,
+        "best_budget": best["budget"],
+        "chosen_budget": chosen["budget"],
+        "one_se": se,
         "rule": "smallest epoch budget whose full-val exact match is within one standard error of the best",
     }
     (out / "study_summary.json").write_text(json.dumps(summary, indent=2))
-    (out / "study_table.md").write_text("\n".join(lines) + f"\n\nOne standard error at the best budget: {se:.2%}. "
-                                        f"Chosen: {chosen['budget']} epochs (best: {best['budget']}).\n")
+    (out / "study_table.md").write_text(
+        "\n".join(lines) + f"\n\nOne standard error at the best budget: {se:.2%}. "
+        f"Chosen: {chosen['budget']} epochs (best: {best['budget']}).\n"
+    )
     print("\n".join(lines))
     print(f"best={best['budget']}  chosen={chosen['budget']}  1SE={se:.2%}")
 
@@ -160,23 +186,33 @@ def cmd_report(args) -> None:
     ax.plot(b, [100 * r["train_crohme"] for r in rows], "^--", label="train exact (CROHME)")
     ax.axvline(chosen["budget"], color="k", ls=":", lw=1)
     ax.set(title="Exact match vs epoch budget (end of each decay)", xlabel="epoch budget", ylabel="%")
-    ax.grid(alpha=0.3); ax.legend(frameon=False)
+    ax.grid(alpha=0.3)
+    ax.legend(frameon=False)
     ax = axes[1]
     ax.plot(b, [r["val_loss"] for r in rows], "o-", label="val loss (human, no smoothing)")
     ax.plot(b, [r["train_mw_loss"] for r in rows], "s--", label="train loss (MW human, eval mode)")
     ax.axvline(chosen["budget"], color="k", ls=":", lw=1)
     ax.set(title="Loss vs epoch budget (same metric for train and val)", xlabel="epoch budget", ylabel="cross-entropy")
-    ax.grid(alpha=0.3); ax.legend(frameon=False)
+    ax.grid(alpha=0.3)
+    ax.legend(frameon=False)
     ax = axes[2]
     trunk = study / "trunk" / "history.json"
     if trunk.exists():
         th = json.loads(trunk.read_text())
-        ax.plot([r["epoch"] for r in th], [100 * r["val_exact_match"] for r in th], color="#9aa0a6", label="trunk (constant LR)")
+        ax.plot(
+            [r["epoch"] for r in th],
+            [100 * r["val_exact_match"] for r in th],
+            color="#9aa0a6",
+            label="trunk (constant LR)",
+        )
     for r in rows:
         h = [x for x in json.loads((Path(r["run_dir"]) / "history.json").read_text()) if x.get("phase") == "decay"]
-        ax.plot([x["epoch"] for x in h], [100 * x["val_exact_match"] for x in h], "-", lw=2, label=f"decay -> {r['budget']}")
+        ax.plot(
+            [x["epoch"] for x in h], [100 * x["val_exact_match"] for x in h], "-", lw=2, label=f"decay -> {r['budget']}"
+        )
     ax.set(title="Per-epoch val exact (2k subset, greedy)", xlabel="epoch", ylabel="%")
-    ax.grid(alpha=0.3); ax.legend(frameon=False, fontsize=8)
+    ax.grid(alpha=0.3)
+    ax.legend(frameon=False, fontsize=8)
     fig.tight_layout()
     fig.savefig(out / "study_curves.png", dpi=130)
     print("saved", out / "study_curves.png")

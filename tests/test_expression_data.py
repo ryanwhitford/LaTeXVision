@@ -80,8 +80,9 @@ def test_bucket_sampler_caps_padded_pixels_per_batch():
 
 
 def test_parse_inkml_handles_both_point_formats():
-    mw = '<ink xmlns="http://www.w3.org/2003/InkML"><annotation type="normalizedLabel">x^{2}</annotation><trace>1 2 0, 3 4 10</trace></ink>'
-    cr = '<ink xmlns="http://www.w3.org/2003/InkML"><annotation type="truth">$x^2$</annotation><trace>1 2, 3 4, 5 6</trace></ink>'
+    ink = '<ink xmlns="http://www.w3.org/2003/InkML">'
+    mw = ink + '<annotation type="normalizedLabel">x^{2}</annotation><trace>1 2 0, 3 4 10</trace></ink>'
+    cr = ink + '<annotation type="truth">$x^2$</annotation><trace>1 2, 3 4, 5 6</trace></ink>'
     traces, ann = parse_inkml(mw)
     assert ann["normalizedLabel"] == "x^{2}" and traces[0].shape == (2, 2)
     traces, ann = parse_inkml(cr)
@@ -89,7 +90,9 @@ def test_parse_inkml_handles_both_point_formats():
 
 
 def test_render_traces_draws_ink():
-    img = render_traces([np.array([[0, 0], [10, 10]], dtype=np.float32), np.array([[20, 0], [20, 10]], dtype=np.float32)])
+    img = render_traces(
+        [np.array([[0, 0], [10, 10]], dtype=np.float32), np.array([[20, 0], [20, 10]], dtype=np.float32)]
+    )
     assert img is not None and (np.array(img) < 128).any()
     assert render_traces([]) is None
 
@@ -100,12 +103,29 @@ def _fake_pools():
     return {cls: [glyph] for cls in CLASS_TO_LATEX}
 
 
-GRAMMAR_CFG = {"max_top_level_terms": 3, "max_inner_terms": 2, "max_number_digits": 3, "max_depth": 3,
-               "max_tokens": 40, "p_bracket_group": 0.08, "p_infty": 0.03}
-LAYOUT_CFG = {"glyph_size": 32, "output_upscale": 3, "gap": [0.15, 0.55], "vertical_jitter": 0.12,
-              "glyph_scale_jitter": [0.85, 1.15], "script_scale": [0.6, 0.8], "superscript_center": [-0.2, 0.3],
-              "subscript_center": [-0.3, 0.2], "script_gap": [-0.08, 0.2], "fraction_part_scale": [0.75, 0.95],
-              "fraction_bar_overhang": [1.05, 1.3], "fraction_gap": [0.08, 0.3]}
+GRAMMAR_CFG = {
+    "max_top_level_terms": 3,
+    "max_inner_terms": 2,
+    "max_number_digits": 3,
+    "max_depth": 3,
+    "max_tokens": 40,
+    "p_bracket_group": 0.08,
+    "p_infty": 0.03,
+}
+LAYOUT_CFG = {
+    "glyph_size": 32,
+    "output_upscale": 3,
+    "gap": [0.15, 0.55],
+    "vertical_jitter": 0.12,
+    "glyph_scale_jitter": [0.85, 1.15],
+    "script_scale": [0.6, 0.8],
+    "superscript_center": [-0.2, 0.3],
+    "subscript_center": [-0.3, 0.2],
+    "script_gap": [-0.08, 0.2],
+    "fraction_part_scale": [0.75, 0.95],
+    "fraction_bar_overhang": [1.05, 1.3],
+    "fraction_gap": [0.08, 0.3],
+}
 
 
 def test_synthetic_images_have_no_faint_phantom_components():
@@ -116,8 +136,11 @@ def test_synthetic_images_have_no_faint_phantom_components():
 
     from src.data.synthetic_expressions import generate
 
-    cfg = {"grammar": GRAMMAR_CFG, "layout": LAYOUT_CFG,
-           "structure_mix": {"flat": 0.25, "script": 0.25, "nested_script": 0.25, "fraction": 0.25}}
+    cfg = {
+        "grammar": GRAMMAR_CFG,
+        "layout": LAYOUT_CFG,
+        "structure_mix": {"flat": 0.25, "script": 0.25, "nested_script": 0.25, "fraction": 0.25},
+    }
     for img, _tokens, _st in generate(_fake_pools(), cfg, 4, seed=0):
         a = np.array(img)
         assert not ((a >= 200) & (a < 250)).any()
@@ -160,11 +183,11 @@ def test_weighted_epochs_are_deterministic_and_respect_weights():
     a, b = make(), make()
     epoch0 = [i for batch in a for i in batch]
     assert epoch0 == [i for batch in b for i in batch]  # same (seed, epoch) -> same draw: exact resume
-    assert len(epoch0) == len(set(epoch0)) == 120          # distinct samples, exactly samples_per_epoch
-    assert not any(i < 100 for i in epoch0)                # weight 0 is never drawn
+    assert len(epoch0) == len(set(epoch0)) == 120  # distinct samples, exactly samples_per_epoch
+    assert not any(i < 100 for i in epoch0)  # weight 0 is never drawn
     assert sum(i >= 200 for i in epoch0) > 2 * sum(100 <= i < 200 for i in epoch0)
     epoch1 = [i for batch in a for i in batch]
-    assert epoch1 != epoch0                                # a fresh draw next epoch
+    assert epoch1 != epoch0  # a fresh draw next epoch
 
 
 def test_attention_budget_shrinks_batches_of_large_images():

@@ -75,17 +75,25 @@ def main() -> None:
     sw = dcfg.get("source_weights")
     key = lambda r: r["source"] + (f"_{r['subsource']}" if r.get("subsource") else "")
     weights = [float(sw.get(key(r), 1.0)) for r in records] if sw else None
-    sampler = BucketBatchSampler(sizes, bs, max_pixels=max_px, seed=tcfg["seed"], weights=weights,
-                                 samples_per_epoch=dcfg.get("samples_per_epoch"),
-                                 max_attention=dcfg.get("max_attention_per_batch"))
+    sampler = BucketBatchSampler(
+        sizes,
+        bs,
+        max_pixels=max_px,
+        seed=tcfg["seed"],
+        weights=weights,
+        samples_per_epoch=dcfg.get("samples_per_epoch"),
+        max_attention=dcfg.get("max_attention_per_batch"),
+    )
 
     # Every batch of two epochs, scored three ways; the heaviest of each run first.
     batches = [b for _ in range(2) for b in sampler]
+
     def dims(b):
         h = max(sizes[i][0] for i in b)
         w = max(sizes[i][1] for i in b)
         t = max(len(records[i]["tokens"]) for i in b) + 2
         return len(b), h, w, t
+
     scored = [(b, *dims(b)) for b in batches]
     pixels = lambda s: s[1] * s[2] * s[3]
     attention = lambda s: s[1] * ((s[2] // 8) * (s[3] // 8)) ** 2  # encoder self-attention on the stride-8 grid
@@ -98,10 +106,19 @@ def main() -> None:
                 worst.append(s)
     timed = random.Random(0).sample(batches, min(args.timed, len(batches)))
 
-    model = build_model({**mcfg, "vocab_size": len(vocab), "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]},
-                        Path(cfg["encoder"]["classifier_run"])).to(device).train()
-    print(f"encoder={mcfg.get('encoder_type', 'classifier')} trunk_params={sum(p.numel() for p in model.trunk.parameters()):,} "
-          f"trunk_channels={model.trunk_channels} trunk_stride={model.trunk_stride}")
+    model = (
+        build_model(
+            {**mcfg, "vocab_size": len(vocab), "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]},
+            Path(cfg["encoder"]["classifier_run"]),
+        )
+        .to(device)
+        .train()
+    )
+    trunk_params = sum(p.numel() for p in model.trunk.parameters())
+    print(
+        f"encoder={mcfg.get('encoder_type', 'classifier')} trunk_params={trunk_params:,} "
+        f"trunk_channels={model.trunk_channels} trunk_stride={model.trunk_stride}"
+    )
     opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
     crit = nn.CrossEntropyLoss(ignore_index=TOKEN_TO_ID[PAD], label_smoothing=tcfg["label_smoothing"])
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
@@ -118,10 +135,14 @@ def main() -> None:
         scaler.step(opt)
         scaler.update()
 
-    print(f"device={device} amp={amp} batch_size={bs} max_pixels={max_px} workers={workers} "
-          f"params={sum(p.numel() for p in model.parameters()):,}")
+    print(
+        f"device={device} amp={amp} batch_size={bs} max_pixels={max_px} workers={workers} "
+        f"params={sum(p.numel() for p in model.parameters()):,}"
+    )
     if device.type == "cuda":
-        print(f"gpu={torch.cuda.get_device_name()}  total={torch.cuda.get_device_properties(0).total_memory / 1e9:.1f}GB")
+        print(
+            f"gpu={torch.cuda.get_device_name()}  total={torch.cuda.get_device_properties(0).total_memory / 1e9:.1f}GB"
+        )
 
     print("\nheaviest batches (batch, height, width, tokens):")
     for s in worst:
@@ -136,8 +157,9 @@ def main() -> None:
         if device.type == "mps":
             torch.mps.empty_cache()
 
-    loader = torch.utils.data.DataLoader(ds, batch_sampler=timed, collate_fn=collate, num_workers=workers,
-                                         pin_memory=device.type == "cuda")
+    loader = torch.utils.data.DataLoader(
+        ds, batch_sampler=timed, collate_fn=collate, num_workers=workers, pin_memory=device.type == "cuda"
+    )
     # Pass 1 meets most batch shapes for the first time (cuDNN builds a plan
     # per conv per shape, costly for many-layer encoders); later passes show
     # the warm-cache speed a long run settles at. The estimate uses the last pass.
@@ -155,8 +177,10 @@ def main() -> None:
     per_epoch = dcfg.get("samples_per_epoch") or len(records)
     hours = tcfg["epochs"] * per_epoch / rate / 3600
     print(f"\nthroughput: {rate:.1f} expressions/s (data loading included)  peak={peak_gb(device):.2f}GB")
-    print(f"estimate: {per_epoch / rate / 60:.0f} min/epoch training, ~{hours:.1f} h for {tcfg['epochs']} epochs "
-          f"(plus ~2-5 min validation per epoch)")
+    print(
+        f"estimate: {per_epoch / rate / 60:.0f} min/epoch training, ~{hours:.1f} h for {tcfg['epochs']} epochs "
+        f"(plus ~2-5 min validation per epoch)"
+    )
 
 
 if __name__ == "__main__":

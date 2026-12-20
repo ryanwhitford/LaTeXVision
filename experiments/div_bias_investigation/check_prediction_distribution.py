@@ -16,10 +16,11 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
+from PIL import Image  # noqa: E402
+
 from src.api.inference import SymbolPredictor  # noqa: E402
 from src.evaluation.robustness import CONDITIONS  # noqa: E402
 from src.training.train_classifier import resolve_device  # noqa: E402
-from PIL import Image  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 run_dir = REPO_ROOT / "models" / "symbol_classifier_v1"

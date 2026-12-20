@@ -92,7 +92,9 @@ def build_mathwriting(out_root: Path) -> list[dict]:
     split_map = {"train": "train", "synthetic": "train", "valid": "val", "test": "test"}
     files = [(p, split_map[p.parent.name]) for p in sorted(MATHWRITING_DIR.glob("*/*.inkml"))]
     return _ink_records(
-        out_root, "mathwriting", files,
+        out_root,
+        "mathwriting",
+        files,
         label_of=lambda ann: ann.get("normalizedLabel", ""),
         subsource_of=lambda p: "synthetic" if p.parent.name == "synthetic" else "human",
     )

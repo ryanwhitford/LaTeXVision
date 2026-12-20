@@ -122,9 +122,7 @@ def has_ink(image: Image.Image, ink_threshold: int = 250) -> bool:
     return bool((arr < ink_threshold).any())
 
 
-def crop_to_content(
-    image: Image.Image, ink_threshold: int = 250, padding_fraction: float = 0.2
-) -> Image.Image | None:
+def crop_to_content(image: Image.Image, ink_threshold: int = 250, padding_fraction: float = 0.2) -> Image.Image | None:
     """Crop a grayscale image to its drawn content, padded to a square.
 
     HASYv2 training images are tightly cropped around the glyph. A raw

@@ -1,4 +1,4 @@
-"""Error analysis for a trained symbol classifier (optimization brief, Sections 14-15).
+"""Error analysis for a trained symbol classifier.
 
 Produces, from a run's test split:
   - the actual worst symbol-pair confusions, ranked by count (not assumed)
@@ -129,7 +129,12 @@ def main() -> None:
     for ex in most_uncertain[:10]:
         logger.info(
             "  true=%-10s  %s=%.3f vs %s=%.3f  (correct=%s)",
-            ex["true"], ex["top1"], ex["top1_prob"], ex["top2"], ex["top2_prob"], ex["correct"],
+            ex["true"],
+            ex["top1"],
+            ex["top1_prob"],
+            ex["top2"],
+            ex["top2_prob"],
+            ex["correct"],
         )
 
     # --- per-class false positives / false negatives ---
@@ -148,9 +153,7 @@ def main() -> None:
         "split": args.split,
         "n_examples": len(split_df),
         "n_wrong": int(is_wrong.sum()),
-        "worst_confusions": [
-            {"true": t, "predicted": p, "count": c} for (t, p), c in worst_confusions
-        ],
+        "worst_confusions": [{"true": t, "predicted": p, "count": c} for (t, p), c in worst_confusions],
         "most_confident_wrong": most_confident_wrong,
         "most_uncertain": most_uncertain,
         "per_class_fp_fn": per_class,

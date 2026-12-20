@@ -1,5 +1,4 @@
 import io
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -38,9 +37,7 @@ def test_frontend_index_is_served():
 def test_recognize_rejects_blank_canvas():
     blank = Image.new("RGBA", (320, 320), (255, 255, 255, 255))
     with TestClient(app) as client:
-        response = client.post(
-            "/recognize", files={"file": ("blank.png", _png_bytes(blank), "image/png")}
-        )
+        response = client.post("/recognize", files={"file": ("blank.png", _png_bytes(blank), "image/png")})
     assert response.status_code == 400
 
 
@@ -52,9 +49,7 @@ def test_recognize_returns_prediction_for_a_drawn_digit():
     draw.rectangle([150, 60, 175, 260], fill=(0, 0, 0, 255))
 
     with TestClient(app) as client:
-        response = client.post(
-            "/recognize", files={"file": ("digit.png", _png_bytes(image), "image/png")}
-        )
+        response = client.post("/recognize", files={"file": ("digit.png", _png_bytes(image), "image/png")})
 
     assert response.status_code == 200
     data = response.json()

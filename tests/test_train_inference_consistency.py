@@ -40,9 +40,7 @@ def test_dataset_and_predictor_use_the_same_content_crop_setting():
     # content_crop flag the checkpoint was actually trained with -- not a
     # hardcoded assumption.
     training_content_crop = class_mapping["content_crop"]
-    expected_transform = get_transforms(
-        class_mapping["image_size"], train=False, content_crop=training_content_crop
-    )
+    expected_transform = get_transforms(class_mapping["image_size"], train=False, content_crop=training_content_crop)
     assert repr(predictor.transform) == repr(expected_transform)
 
 

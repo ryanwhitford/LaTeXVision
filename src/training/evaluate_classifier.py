@@ -39,9 +39,7 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def bootstrap_accuracy_ci(
-    correct: np.ndarray, n_bootstrap: int = 2000, seed: int = 42
-) -> tuple[float, float]:
+def bootstrap_accuracy_ci(correct: np.ndarray, n_bootstrap: int = 2000, seed: int = 42) -> tuple[float, float]:
     """95% CI for accuracy via resampling `correct` (a 0/1 array) with replacement.
 
     HASYv2 test support for the rarest classes here is under 10 examples, so
@@ -106,7 +104,13 @@ def main() -> None:
     acc_ci_lo, acc_ci_hi = bootstrap_accuracy_ci(correct_arr)
     logger.info(
         "%s accuracy=%.4f (95%% CI %.4f-%.4f)  macro_f1=%.4f  weighted_f1=%.4f  n=%d",
-        args.split, accuracy, acc_ci_lo, acc_ci_hi, macro_f1, weighted_f1, len(labels),
+        args.split,
+        accuracy,
+        acc_ci_lo,
+        acc_ci_hi,
+        macro_f1,
+        weighted_f1,
+        len(labels),
     )
 
     precisions, recalls, f1s, supports = precision_recall_fscore_support(
@@ -119,8 +123,13 @@ def main() -> None:
         support = int(cm[i].sum())
         if support == 0:
             per_class_acc[name] = {
-                "accuracy": None, "ci_low": None, "ci_high": None, "support": 0,
-                "precision": None, "recall": None, "f1": None,
+                "accuracy": None,
+                "ci_low": None,
+                "ci_high": None,
+                "support": 0,
+                "precision": None,
+                "recall": None,
+                "f1": None,
             }
             logger.info("  %-10s acc=None  support=0", name)
             continue
@@ -128,13 +137,26 @@ def main() -> None:
         acc = float(class_correct.mean())
         ci_lo, ci_hi = bootstrap_accuracy_ci(class_correct)
         per_class_acc[name] = {
-            "accuracy": acc, "ci_low": ci_lo, "ci_high": ci_hi, "support": support,
-            "precision": float(precisions[i]), "recall": float(recalls[i]), "f1": float(f1s[i]),
+            "accuracy": acc,
+            "ci_low": ci_lo,
+            "ci_high": ci_hi,
+            "support": support,
+            "precision": float(precisions[i]),
+            "recall": float(recalls[i]),
+            "f1": float(f1s[i]),
         }
         flag = "  <- low support, wide CI" if support < 15 else ""
         logger.info(
             "  %-10s acc=%.4f (95%% CI %.4f-%.4f)  prec=%.3f rec=%.3f f1=%.3f  support=%3d%s",
-            name, acc, ci_lo, ci_hi, precisions[i], recalls[i], f1s[i], support, flag,
+            name,
+            acc,
+            ci_lo,
+            ci_hi,
+            precisions[i],
+            recalls[i],
+            f1s[i],
+            support,
+            flag,
         )
 
     pd.DataFrame(cm, index=class_names, columns=class_names).to_csv(run_dir / f"{args.split}_confusion_matrix.csv")

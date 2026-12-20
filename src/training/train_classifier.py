@@ -94,9 +94,7 @@ def load_config(args: argparse.Namespace) -> dict:
         ("training", "early_stopping_patience"): args.patience,
         ("output", "output_dir"): args.output_dir,
         ("output", "run_name"): args.run_name,
-        ("preprocessing", "content_crop"): (
-            None if args.content_crop is None else args.content_crop == "true"
-        ),
+        ("preprocessing", "content_crop"): (None if args.content_crop is None else args.content_crop == "true"),
         ("preprocessing", "stroke_width_aug"): (
             None if args.stroke_width_aug is None else args.stroke_width_aug == "true"
         ),

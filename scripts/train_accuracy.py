@@ -54,12 +54,16 @@ def main() -> None:
                 continue
             recs = random.Random(1).sample(groups[name], min(args.samples, len(groups[name])))
             ds = ExpressionDataset(recs, Path(args.root), augment=False, cache=False, vocab=vocab)
-            dl = DataLoader(ds, batch_sampler=BucketBatchSampler(ds.sizes(), 64, max_pixels=500_000, seed=0),
-                            collate_fn=collate)
+            dl = DataLoader(
+                ds, batch_sampler=BucketBatchSampler(ds.sizes(), 64, max_pixels=500_000, seed=0), collate_fn=collate
+            )
             t0 = time.time()
             m = evaluate(model, dl, device, crit, vocab)
-            print(f"{name:24s} n={len(recs)}  exact={m['val_exact_match']:.1%}  loss={m['val_loss']:.3f}  "
-                  f"({time.time() - t0:.0f}s)", flush=True)
+            print(
+                f"{name:24s} n={len(recs)}  exact={m['val_exact_match']:.1%}  loss={m['val_loss']:.3f}  "
+                f"({time.time() - t0:.0f}s)",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

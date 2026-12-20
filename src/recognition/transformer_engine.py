@@ -54,7 +54,7 @@ class TransformerRecognizer:
         self.beam_size = beam_size
 
     @classmethod
-    def load(cls, run_dir: str | Path, device: torch.device | None = None, beam_size: int = 1) -> "TransformerRecognizer":
+    def load(cls, run_dir: str | Path, device: torch.device | None = None, beam_size: int = 1) -> TransformerRecognizer:
         run_dir = Path(run_dir)
         with open(run_dir / "model_config.json") as f:
             model_cfg = json.load(f)
@@ -94,8 +94,7 @@ class TransformerRecognizer:
             x1, y1 = geometry.to_source(grid_w * stride, grid_h * stride)
             peak = attn.reshape(len(attn), -1).max(axis=1).clip(min=1e-8)[:, None, None]
             packed = [
-                base64.b64encode((m * 255).round().astype(np.uint8).tobytes()).decode("ascii")
-                for m in attn / peak
+                base64.b64encode((m * 255).round().astype(np.uint8).tobytes()).decode("ascii") for m in attn / peak
             ]
             result.attention = AttentionMaps(grid_h, grid_w, (x0, y0, x1, y1), packed)
         return result

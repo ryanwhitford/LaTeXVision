@@ -47,7 +47,12 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 MW_ARCHIVE = REPO_ROOT / "data/raw/mathwriting/mathwriting-2024.tgz"
 CROHME_DIR = REPO_ROOT / "data/raw/crohme2019/Task1_and_Task2/Task1_and_Task2/Task1_onlineRec/MainTask_formula"
 # MathWriting folder -> (our split, subsource)
-MW_SPLITS = {"train": ("train", "human"), "synthetic": ("train", "synthetic"), "valid": ("val", "human"), "test": ("test", "human")}
+MW_SPLITS = {
+    "train": ("train", "human"),
+    "synthetic": ("train", "synthetic"),
+    "valid": ("val", "human"),
+    "test": ("test", "human"),
+}
 # CROHME folder -> our split. 2013's test set is the conventional CROHME
 # validation set; 2014's is the benchmark test set.
 CROHME_SPLITS = {"Train_2014": "train", "TestINKMLGT_2012": "train", "TestINKMLGT_2013": "val"}
@@ -138,8 +143,15 @@ def _mw_jobs(vocab: Vocab, out_root: Path, skipped: collections.Counter):
                 skipped["mathwriting_out_of_vocab"] += 1
                 continue
             split, subsource = MW_SPLITS[parts[-2]]
-            yield {"out_root": str(out_root), "source": "mathwriting", "subsource": subsource, "split": split,
-                   "sample_id": Path(parts[-1]).stem, "tokens": tokens, "ink": content}
+            yield {
+                "out_root": str(out_root),
+                "source": "mathwriting",
+                "subsource": subsource,
+                "split": split,
+                "sample_id": Path(parts[-1]).stem,
+                "tokens": tokens,
+                "ink": content,
+            }
 
 
 def main() -> None:
@@ -154,8 +166,10 @@ def main() -> None:
     # Pass 1: the vocabulary, from training labels only.
     logger.info("pass 1: reading labels for the vocabulary")
     train_tokens = [toks for folder, _name, toks in _mw_labels() if MW_SPLITS[folder][0] == "train"]
-    crohme = [(p, split, canonical_tokens(crohme_truth_to_latex(parse_inkml(str(p))[1].get("truth", ""))))
-              for p, split in _crohme_files()]
+    crohme = [
+        (p, split, canonical_tokens(crohme_truth_to_latex(parse_inkml(str(p))[1].get("truth", ""))))
+        for p, split in _crohme_files()
+    ]
     train_tokens += [toks for _p, split, toks in crohme if split == "train"]
     vocab = build_vocab(train_tokens, args.min_df)
     vocab.save(out_root / "vocab_v2.json")
@@ -164,13 +178,31 @@ def main() -> None:
     # Pass 2: render everything the vocabulary covers.
     skipped = collections.Counter()
     v1 = [json.loads(line) for line in open(out_root / "manifest.jsonl")]
-    hasy_jobs = [{"out_root": str(out_root), "source": "hasy_synth", "split": r["split"], "sample_id": r["id"].split("/", 1)[1],
-                  "tokens": r["tokens"], "image": r["image"]} for r in v1 if r["source"] == "hasy_synth" and vocab.covers(r["tokens"])]
+    hasy_jobs = [
+        {
+            "out_root": str(out_root),
+            "source": "hasy_synth",
+            "split": r["split"],
+            "sample_id": r["id"].split("/", 1)[1],
+            "tokens": r["tokens"],
+            "image": r["image"],
+        }
+        for r in v1
+        if r["source"] == "hasy_synth" and vocab.covers(r["tokens"])
+    ]
     crohme_jobs = []
     for p, split, toks in crohme:
         if toks and vocab.covers(toks):
-            crohme_jobs.append({"out_root": str(out_root), "source": "crohme", "split": split, "sample_id": p.stem,
-                                "tokens": toks, "ink": p.read_bytes()})
+            crohme_jobs.append(
+                {
+                    "out_root": str(out_root),
+                    "source": "crohme",
+                    "split": split,
+                    "sample_id": p.stem,
+                    "tokens": toks,
+                    "ink": p.read_bytes(),
+                }
+            )
         else:
             skipped["crohme_out_of_vocab"] += 1
 
@@ -194,7 +226,9 @@ def main() -> None:
     with open(out_root / "manifest_v2.jsonl", "w") as f:
         for r in records:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    table = collections.Counter((r["source"] + (f"_{r['subsource']}" if r.get("subsource") else ""), r["split"]) for r in records)
+    table = collections.Counter(
+        (r["source"] + (f"_{r['subsource']}" if r.get("subsource") else ""), r["split"]) for r in records
+    )
     lengths = np.array([len(r["tokens"]) for r in records])
     summary = {
         "vocab_size": len(vocab),

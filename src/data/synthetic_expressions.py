@@ -29,19 +29,34 @@ from src.data.latex_tokenizer import canonicalize, structure_type
 CLASS_TO_LATEX = {
     **{str(d): str(d) for d in range(10)},
     **{v: v for v in ["a", "b", "c", "x", "y", "z"]},
-    "plus": "+", "minus": "-", "times": "\\times", "lt": "<", "gt": ">",
-    "lbracket": "[", "rbracket": "]", "infty": "\\infty",
+    "plus": "+",
+    "minus": "-",
+    "times": "\\times",
+    "lt": "<",
+    "gt": ">",
+    "lbracket": "[",
+    "rbracket": "]",
+    "infty": "\\infty",
 }
 DIGITS = [str(d) for d in range(10)]
 VARIABLES = ["a", "b", "c", "x", "y", "z"]
 OPERATORS = ["plus", "minus", "times", "lt", "gt"]
 
 # Glyph long side relative to the nominal glyph size, per class.
-_CLASS_SCALE = {"plus": 0.75, "times": 0.7, "lt": 0.75, "gt": 0.75, "minus": 0.7, "infty": 0.9,
-                "lbracket": 1.25, "rbracket": 1.25}
+_CLASS_SCALE = {
+    "plus": 0.75,
+    "times": 0.7,
+    "lt": 0.75,
+    "gt": 0.75,
+    "minus": 0.7,
+    "infty": 0.9,
+    "lbracket": 1.25,
+    "rbracket": 1.25,
+}
 
 
 # ---------------------------------------------------------------- tree ----
+
 
 @dataclass
 class Glyph:
@@ -92,6 +107,7 @@ def to_tokens(node) -> list[str]:
 
 # ------------------------------------------------------------- grammar ----
 
+
 class Grammar:
     """Random expression trees; `sample(target)` rejection-samples until the
     tree's canonical tokens fall in the requested structure bucket, so the
@@ -133,8 +149,10 @@ class Grammar:
         at_limit = depth >= self.cfg["max_depth"]
         if mode == "fraction" and not at_limit and self.rng.random() < 0.5:
             inner = "script" if self.rng.random() < 0.3 else "flat"
-            return Frac(self._row(depth + 1, self.cfg["max_inner_terms"], inner),
-                        self._row(depth + 1, self.cfg["max_inner_terms"], inner))
+            return Frac(
+                self._row(depth + 1, self.cfg["max_inner_terms"], inner),
+                self._row(depth + 1, self.cfg["max_inner_terms"], inner),
+            )
         p_script = {"flat": 0.0, "script": 0.6, "nested_script": 0.7, "fraction": 0.2}[mode]
         operand = self._operand(depth, mode)
         if at_limit or self.rng.random() >= p_script:
@@ -148,10 +166,11 @@ class Grammar:
 
 # -------------------------------------------------------------- layout ----
 
+
 @dataclass
 class Box:
     img: np.ndarray  # uint8, 255 = background
-    axis: float      # y of the box's horizontal center line (what neighbors align to)
+    axis: float  # y of the box's horizontal center line (what neighbors align to)
 
 
 def _blank(h: int, w: int) -> np.ndarray:
@@ -177,9 +196,13 @@ class Renderer:
     def _glyph(self, cls: str, size: float, long_side: float | None = None) -> Box:
         crop = self.rng.choice(self.pools[cls])
         h, w = crop.shape
-        target = long_side if long_side is not None else size * _CLASS_SCALE.get(cls, 1.0) * self._u("glyph_scale_jitter")
+        target = (
+            long_side if long_side is not None else size * _CLASS_SCALE.get(cls, 1.0) * self._u("glyph_scale_jitter")
+        )
         scale = target / max(h, w)
-        img = np.array(Image.fromarray(crop).resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS))
+        img = np.array(
+            Image.fromarray(crop).resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
+        )
         return Box(img, img.shape[0] / 2)
 
     def _hconcat(self, boxes: list[Box], size: float, gaps: list[float] | None = None) -> Box:
@@ -276,6 +299,7 @@ class Renderer:
 
 # ---------------------------------------------------------- glyph pools ----
 
+
 def _ink_crop(path: Path) -> np.ndarray | None:
     arr = np.array(Image.open(path).convert("L"))
     rows, cols = np.where(arr < 250)
@@ -308,9 +332,7 @@ def load_config(path: Path) -> dict:
         return yaml.safe_load(f)
 
 
-def generate(
-    pools: dict[str, list[np.ndarray]], cfg: dict, n: int, seed: int
-):
+def generate(pools: dict[str, list[np.ndarray]], cfg: dict, n: int, seed: int):
     """Yield (image, canonical_tokens, structure_type) for n samples,
     cycling through structure types in proportion to cfg['structure_mix']."""
     rng = random.Random(seed)

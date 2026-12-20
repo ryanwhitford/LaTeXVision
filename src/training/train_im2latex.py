@@ -86,9 +86,7 @@ def lr_multiplier(
     raise ValueError(f"unknown training.schedule {kind!r} (expected 'cosine' or 'wsd')")
 
 
-_EPOCH_LINE = re.compile(
-    r"epoch (\d+)\s+train_loss=([\d.]+)\s+val_loss=([\d.]+)\s+val_exact=([\d.]+)\s+\((\d+)s\)"
-)
+_EPOCH_LINE = re.compile(r"epoch (\d+)\s+train_loss=([\d.]+)\s+val_loss=([\d.]+)\s+val_exact=([\d.]+)\s+\((\d+)s\)")
 
 
 def history_from_log(log_path: Path) -> list[dict]:
@@ -98,8 +96,11 @@ def history_from_log(log_path: Path) -> list[dict]:
     for m in _EPOCH_LINE.finditer(log_path.read_text() if log_path.exists() else ""):
         epoch, train_loss, val_loss, val_exact, secs = m.groups()
         rows[int(epoch)] = {
-            "epoch": int(epoch), "train_loss": float(train_loss), "val_loss": float(val_loss),
-            "val_exact_match": float(val_exact), "epoch_seconds": float(secs),
+            "epoch": int(epoch),
+            "train_loss": float(train_loss),
+            "val_loss": float(val_loss),
+            "val_exact_match": float(val_exact),
+            "epoch_seconds": float(secs),
         }
     return [rows[e] for e in sorted(rows)]
 
@@ -184,7 +185,9 @@ def main() -> None:
     logger.info("train=%d val=%d vocab=%d device=%s", len(train_records), len(val_records), len(vocab), device)
 
     bs = dcfg["batch_size"]
-    train_ds = ExpressionDataset(train_records, root, augment=dcfg["augment"], cache=dcfg.get("cache", True), vocab=vocab)
+    train_ds = ExpressionDataset(
+        train_records, root, augment=dcfg["augment"], cache=dcfg.get("cache", True), vocab=vocab
+    )
     val_ds = ExpressionDataset(val_records, root, vocab=vocab)
     logger.info("reading image sizes (and, for v1 manifests, preloading + normalizing)...")
     max_px = dcfg["max_pixels_per_batch"]
@@ -203,21 +206,28 @@ def main() -> None:
     train_loader = DataLoader(
         train_ds,
         batch_sampler=BucketBatchSampler(
-            train_ds.sizes(), bs, max_pixels=max_px, seed=tcfg["seed"], weights=weights,
-            samples_per_epoch=dcfg.get("samples_per_epoch"), max_attention=max_attn,
+            train_ds.sizes(),
+            bs,
+            max_pixels=max_px,
+            seed=tcfg["seed"],
+            weights=weights,
+            samples_per_epoch=dcfg.get("samples_per_epoch"),
+            max_attention=max_attn,
         ),
         collate_fn=collate,
         **loader_kw,
     )
     val_loader = DataLoader(
-        val_ds, batch_sampler=BucketBatchSampler(val_ds.sizes(), 64, max_pixels=max_px, seed=0, max_attention=max_attn),
+        val_ds,
+        batch_sampler=BucketBatchSampler(val_ds.sizes(), 64, max_pixels=max_px, seed=0, max_attention=max_attn),
         collate_fn=collate,
         **loader_kw,
     )
 
     model_cfg = {**cfg["model"], "vocab_size": len(vocab)}
     model = build_model(
-        {**model_cfg, "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]}, Path(cfg["encoder"]["classifier_run"])
+        {**model_cfg, "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]},
+        Path(cfg["encoder"]["classifier_run"]),
     ).to(device)
     logger.info("model parameters: %d", sum(p.numel() for p in model.parameters()))
     trunk_params = list(model.trunk.parameters())
@@ -250,7 +260,9 @@ def main() -> None:
 
     run_dir = Path(cfg["output"]["run_dir"])
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "model_config.json").write_text(json.dumps({**model_cfg, "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]}, indent=2))
+    (run_dir / "model_config.json").write_text(
+        json.dumps({**model_cfg, "freeze_trunk_batchnorm": cfg["encoder"]["freeze_batchnorm"]}, indent=2)
+    )
     vocab.save(run_dir / "vocab.json")  # the checkpoint decodes with exactly this vocabulary
     with open(run_dir / "config.yaml", "w") as f:
         yaml.safe_dump(cfg, f)
@@ -277,8 +289,11 @@ def main() -> None:
         history = state["history"]
         from_epoch = history[-1]["epoch"]
         branch = {
-            "from": str(args.branch_from), "from_epoch": from_epoch, "decay_start": scheduler.last_epoch,
-            "decay_steps": args.decay_epochs * len(train_loader), "end_epoch": from_epoch + args.decay_epochs,
+            "from": str(args.branch_from),
+            "from_epoch": from_epoch,
+            "decay_start": scheduler.last_epoch,
+            "decay_steps": args.decay_epochs * len(train_loader),
+            "end_epoch": from_epoch + args.decay_epochs,
         }
     elif args.resume:
         last = run_dir / "last.pt"
@@ -297,7 +312,9 @@ def main() -> None:
             best_row = max(history, key=lambda r: r["val_exact_match"])
             best, stale = best_row["val_exact_match"], history[-1]["epoch"] - best_row["epoch"]
             if stale:
-                logger.warning("model.pt is from epoch %d, not the last logged epoch %d", best_row["epoch"], history[-1]["epoch"])
+                logger.warning(
+                    "model.pt is from epoch %d, not the last logged epoch %d", best_row["epoch"], history[-1]["epoch"]
+                )
             scheduler.last_epoch = history[-1]["epoch"] * len(train_loader)
     if branch:
         decay["start"], decay["steps"] = branch["decay_start"], branch["decay_steps"]
@@ -308,10 +325,15 @@ def main() -> None:
             group["lr"] = base_lr * lr_lambda(scheduler.last_epoch)
         start_epoch = history[-1]["epoch"] + 1
         train_loader.batch_sampler.epoch = start_epoch - 1  # keep the per-epoch shuffle sequence
-        logger.info("%s at epoch %d (best val_exact=%.4f, stale=%d, lr=%.2e)%s",
-                    "resuming" if args.resume else "branching", start_epoch, best, stale,
-                    optimizer.param_groups[1]["lr"],
-                    f"  decay to 0 by epoch {end_epoch}" if branch else "")
+        logger.info(
+            "%s at epoch %d (best val_exact=%.4f, stale=%d, lr=%.2e)%s",
+            "resuming" if args.resume else "branching",
+            start_epoch,
+            best,
+            stale,
+            optimizer.param_groups[1]["lr"],
+            f"  decay to 0 by epoch {end_epoch}" if branch else "",
+        )
 
     checkpoint_every = tcfg.get("checkpoint_every")
     patience = tcfg.get("early_stopping_patience")
@@ -346,18 +368,34 @@ def main() -> None:
                     mem = f"  mps={torch.mps.driver_allocated_memory() / 1e9:.1f}GB"
                 elif device.type == "cuda":
                     mem = f"  cuda_peak={torch.cuda.max_memory_allocated() / 1e9:.1f}GB"
-                logger.info("  step %d/%d  loss=%.4f  (%.0fs)%s", steps, len(train_loader), running / steps, time.time() - start, mem)
+                logger.info(
+                    "  step %d/%d  loss=%.4f  (%.0fs)%s",
+                    steps,
+                    len(train_loader),
+                    running / steps,
+                    time.time() - start,
+                    mem,
+                )
         metrics = evaluate(model, val_loader, device, eval_criterion, vocab)
         if device.type == "mps":
             torch.mps.empty_cache()
-        row = {"epoch": epoch, "train_loss": running / max(steps, 1), **metrics, "epoch_seconds": time.time() - start,
-               "lr": optimizer.param_groups[1]["lr"]}
+        row = {
+            "epoch": epoch,
+            "train_loss": running / max(steps, 1),
+            **metrics,
+            "epoch_seconds": time.time() - start,
+            "lr": optimizer.param_groups[1]["lr"],
+        }
         if branch:
             row["phase"] = "decay"
         history.append(row)
         logger.info(
             "epoch %d  train_loss=%.4f  val_loss=%.4f  val_exact=%.4f  (%.0fs)",
-            epoch, row["train_loss"], row["val_loss"], row["val_exact_match"], row["epoch_seconds"],
+            epoch,
+            row["train_loss"],
+            row["val_loss"],
+            row["val_exact_match"],
+            row["epoch_seconds"],
         )
         if branch:
             # A branch's model is its end-of-decay weights (the model for its epoch budget), not the best epoch.
@@ -369,10 +407,19 @@ def main() -> None:
             logger.info("  new best val_exact=%.4f -> saved", best)
         else:
             stale += 1
-        torch.save({
-            "model": model.state_dict(), "optimizer": optimizer.state_dict(), "scheduler": scheduler.state_dict(),
-            "scaler": scaler.state_dict(), "history": history, "best": best, "stale": stale, "branch": branch,
-        }, run_dir / "last.pt")
+        torch.save(
+            {
+                "model": model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(),
+                "scaler": scaler.state_dict(),
+                "history": history,
+                "best": best,
+                "stale": stale,
+                "branch": branch,
+            },
+            run_dir / "last.pt",
+        )
         if checkpoint_every and not branch and epoch % checkpoint_every == 0:
             shutil.copyfile(run_dir / "last.pt", run_dir / f"ckpt_epoch{epoch:03d}.pt")
             logger.info("  checkpoint ckpt_epoch%03d.pt (lr=%.2e)", epoch, row["lr"])
@@ -381,17 +428,22 @@ def main() -> None:
             break
 
     (run_dir / "history.json").write_text(json.dumps(history, indent=2))
-    (run_dir / "summary.json").write_text(json.dumps({
-        "best_val_exact_match": best,
-        "epochs_run": len(history),
-        "train_size": len(train_records),
-        "val_size": len(val_records),
-        "param_count": sum(p.numel() for p in model.parameters()),
-        "total_training_seconds": sum(r["epoch_seconds"] for r in history),
-        "device": str(device),
-        "schedule": schedule,
-        "branch": branch,
-    }, indent=2))
+    (run_dir / "summary.json").write_text(
+        json.dumps(
+            {
+                "best_val_exact_match": best,
+                "epochs_run": len(history),
+                "train_size": len(train_records),
+                "val_size": len(val_records),
+                "param_count": sum(p.numel() for p in model.parameters()),
+                "total_training_seconds": sum(r["epoch_seconds"] for r in history),
+                "device": str(device),
+                "schedule": schedule,
+                "branch": branch,
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

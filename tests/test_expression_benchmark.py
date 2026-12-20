@@ -27,10 +27,21 @@ def test_score_separates_structure_from_identity():
 def test_report_renders_every_group_present_in_the_summary():
     from src.evaluation.benchmark_report import render
 
-    g = {"n": 2, "exact": 0.5, "exact_ci95": [0.0, 1.0], "structure_exact": 1.0, "edit_rate": 0.25,
-         "errors": {"wrong_symbols": 1}}
-    md = render({"split": "test", "latency_ms_median": 40.0,
-                 "groups": {"ALL|ALL": g, "ALL|flat": g, "human|ALL": g, "human|flat": g}})
+    g = {
+        "n": 2,
+        "exact": 0.5,
+        "exact_ci95": [0.0, 1.0],
+        "structure_exact": 1.0,
+        "edit_rate": 0.25,
+        "errors": {"wrong_symbols": 1},
+    }
+    md = render(
+        {
+            "split": "test",
+            "latency_ms_median": 40.0,
+            "groups": {"ALL|ALL": g, "ALL|flat": g, "human|ALL": g, "human|flat": g},
+        }
+    )
     assert "| All test expressions | 2 | 50.0% [0%–100%] | 100.0% | 0.250 |" in md
     assert "Human handwriting" in md and "Nested scripts" not in md
     assert "| 0 | 0 | 1 | 0 |" in md

@@ -47,8 +47,7 @@ def image_to_tensor(image: Image.Image) -> torch.Tensor | None:
 def load_manifest(path: Path, splits: list[str] | None = None, sources: list[str] | None = None) -> list[dict]:
     records = [json.loads(line) for line in open(path)]
     return [
-        r for r in records
-        if (splits is None or r["split"] in splits) and (sources is None or r["source"] in sources)
+        r for r in records if (splits is None or r["split"] in splits) and (sources is None or r["source"] in sources)
     ]
 
 

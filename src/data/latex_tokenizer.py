@@ -47,37 +47,127 @@ _TOKEN_RE = re.compile(r"\\(?:begin|end)\{[a-zA-Z*]+\}|\\[a-zA-Z]+|\\.|[{}^_]|\S
 # handwritten exactly like an italic one). Dropping a wrapper leaves its
 # `{...}` as a plain grouping brace, which `_canonical` then unwraps.
 _DROP = {
-    "\\left", "\\right", "$", "~", "\\displaystyle", "\\textstyle", "\\scriptstyle",
-    "\\,", "\\;", "\\!", "\\ ", "\\:", "\\quad", "\\qquad",
-    "\\mbox", "\\mathrm", "\\text", "\\mathit", "\\rm", "\\mathbf", "\\boldsymbol", "\\bf", "\\it",
-    "\\operatorname", "\\limits", "\\nolimits",
-    "\\big", "\\Big", "\\bigg", "\\Bigg", "\\bigl", "\\bigr", "\\Bigl", "\\Bigr", "\\biggl", "\\biggr",
+    "\\left",
+    "\\right",
+    "$",
+    "~",
+    "\\displaystyle",
+    "\\textstyle",
+    "\\scriptstyle",
+    "\\,",
+    "\\;",
+    "\\!",
+    "\\ ",
+    "\\:",
+    "\\quad",
+    "\\qquad",
+    "\\mbox",
+    "\\mathrm",
+    "\\text",
+    "\\mathit",
+    "\\rm",
+    "\\mathbf",
+    "\\boldsymbol",
+    "\\bf",
+    "\\it",
+    "\\operatorname",
+    "\\limits",
+    "\\nolimits",
+    "\\big",
+    "\\Big",
+    "\\bigg",
+    "\\Bigg",
+    "\\bigl",
+    "\\bigr",
+    "\\Bigl",
+    "\\Bigr",
+    "\\biggl",
+    "\\biggr",
 }
 # Spellings that render (and are handwritten) identically. Targets follow
 # MathWriting's normalized labels, the largest source.
 _SYNONYMS = {
-    "\\lt": "<", "\\gt": ">", "\\lbrack": "[", "\\rbrack": "]", "\\dfrac": "\\frac", "\\tfrac": "\\frac",
-    "\\leq": "\\le", "\\geq": "\\ge", "\\neq": "\\ne", "\\to": "\\rightarrow", "\\gets": "\\leftarrow",
-    "\\lbrace": "\\{", "\\rbrace": "\\}", "\\vert": "|", "\\mid": "|", "\\lvert": "|", "\\rvert": "|",
-    "\\Vert": "\\|", "\\varepsilon": "\\epsilon", "\\land": "\\wedge", "\\lor": "\\vee", "\\lnot": "\\neg",
+    "\\lt": "<",
+    "\\gt": ">",
+    "\\lbrack": "[",
+    "\\rbrack": "]",
+    "\\dfrac": "\\frac",
+    "\\tfrac": "\\frac",
+    "\\leq": "\\le",
+    "\\geq": "\\ge",
+    "\\neq": "\\ne",
+    "\\to": "\\rightarrow",
+    "\\gets": "\\leftarrow",
+    "\\lbrace": "\\{",
+    "\\rbrace": "\\}",
+    "\\vert": "|",
+    "\\mid": "|",
+    "\\lvert": "|",
+    "\\rvert": "|",
+    "\\Vert": "\\|",
+    "\\varepsilon": "\\epsilon",
+    "\\land": "\\wedge",
+    "\\lor": "\\vee",
+    "\\lnot": "\\neg",
     "\\implies": "\\Rightarrow",
 }
 # One token -> several. MathWriting spells function names as letters
 # ("sin"), CROHME as commands (\sin); handwriting is the letters either way.
 # Ellipses become three dots, as MathWriting writes them.
 _FUNCTION_NAMES = (
-    "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "arcsin", "arccos", "arctan",
-    "log", "ln", "lg", "exp", "lim", "max", "min", "sup", "inf", "det", "arg", "deg", "dim", "ker", "gcd", "Pr",
+    "sin",
+    "cos",
+    "tan",
+    "cot",
+    "sec",
+    "csc",
+    "sinh",
+    "cosh",
+    "tanh",
+    "arcsin",
+    "arccos",
+    "arctan",
+    "log",
+    "ln",
+    "lg",
+    "exp",
+    "lim",
+    "max",
+    "min",
+    "sup",
+    "inf",
+    "det",
+    "arg",
+    "deg",
+    "dim",
+    "ker",
+    "gcd",
+    "Pr",
 )
 _EXPAND = {f"\\{name}": list(name) for name in _FUNCTION_NAMES} | {
-    "\\ldots": [".", ".", "."], "\\cdots": [".", ".", "."], "\\dots": [".", ".", "."],
+    "\\ldots": [".", ".", "."],
+    "\\cdots": [".", ".", "."],
+    "\\dots": [".", ".", "."],
 }
 # Commands that take arguments: their arguments are always braced in
 # canonical form, never unwrapped as plain grouping.
 _ARITY = {
-    "\\frac": 2, "\\sqrt": 1, "\\hat": 1, "\\overline": 1, "\\tilde": 1, "\\vec": 1, "\\dot": 1,
-    "\\ddot": 1, "\\underline": 1, "\\mathbb": 1, "\\bar": 1, "\\widehat": 1, "\\widetilde": 1,
-    "\\check": 1, "\\mathcal": 1, "\\overrightarrow": 1,
+    "\\frac": 2,
+    "\\sqrt": 1,
+    "\\hat": 1,
+    "\\overline": 1,
+    "\\tilde": 1,
+    "\\vec": 1,
+    "\\dot": 1,
+    "\\ddot": 1,
+    "\\underline": 1,
+    "\\mathbb": 1,
+    "\\bar": 1,
+    "\\widehat": 1,
+    "\\widetilde": 1,
+    "\\check": 1,
+    "\\mathcal": 1,
+    "\\overrightarrow": 1,
 }
 
 
@@ -221,7 +311,7 @@ class Vocab:
         Path(path).write_text(json.dumps(self.tokens, ensure_ascii=False, indent=0))
 
     @classmethod
-    def load(cls, path) -> "Vocab":
+    def load(cls, path) -> Vocab:
         import json
         from pathlib import Path
 

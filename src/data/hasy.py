@@ -81,8 +81,7 @@ def load_labels(config: DatasetConfig) -> pd.DataFrame:
     """
     if not config.labels_path.exists():
         raise FileNotFoundError(
-            f"HASYv2 labels CSV not found at {config.labels_path}. "
-            "See README.md for download instructions."
+            f"HASYv2 labels CSV not found at {config.labels_path}. See README.md for download instructions."
         )
 
     df = pd.read_csv(config.labels_path)
@@ -107,9 +106,7 @@ def load_labels(config: DatasetConfig) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
-def stratified_split(
-    df: pd.DataFrame, config: DatasetConfig
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def stratified_split(df: pd.DataFrame, config: DatasetConfig) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Split `df` into train/val/test, preserving per-class proportions.
 
     Falls back to a non-stratified split with a warning for any class too
@@ -125,9 +122,7 @@ def stratified_split(
         )
     except ValueError as e:
         logger.warning("Stratified split failed (%s); falling back to random split", e)
-        train_df, temp_df = train_test_split(
-            df, test_size=val_and_test, random_state=config.seed
-        )
+        train_df, temp_df = train_test_split(df, test_size=val_and_test, random_state=config.seed)
 
     relative_test_fraction = config.test_fraction / val_and_test
     try:
@@ -138,13 +133,9 @@ def stratified_split(
             random_state=config.seed,
         )
     except ValueError:
-        val_df, test_df = train_test_split(
-            temp_df, test_size=relative_test_fraction, random_state=config.seed
-        )
+        val_df, test_df = train_test_split(temp_df, test_size=relative_test_fraction, random_state=config.seed)
 
-    logger.info(
-        "Split sizes: train=%d val=%d test=%d", len(train_df), len(val_df), len(test_df)
-    )
+    logger.info("Split sizes: train=%d val=%d test=%d", len(train_df), len(val_df), len(test_df))
     return (
         train_df.reset_index(drop=True),
         val_df.reset_index(drop=True),

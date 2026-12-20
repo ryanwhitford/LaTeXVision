@@ -128,8 +128,17 @@ def main() -> None:
         pred = model.predict(image)
         latencies.append((time.perf_counter() - t0) * 1000)
         source = rec.get("subsource", "") and f"{rec['source']}_{rec['subsource']}" or rec["source"]
-        per_sample.append({"id": rec["id"], "source": source, "structure": rec["structure"], "gold": rec["tokens"],
-                           "v1_vocab": LEGACY.covers(rec["tokens"]), "pred": pred, **score(pred, rec["tokens"])})
+        per_sample.append(
+            {
+                "id": rec["id"],
+                "source": source,
+                "structure": rec["structure"],
+                "gold": rec["tokens"],
+                "v1_vocab": LEGACY.covers(rec["tokens"]),
+                "pred": pred,
+                **score(pred, rec["tokens"]),
+            }
+        )
         if (i + 1) % 500 == 0:
             logger.info("%d / %d", i + 1, len(records))
 
@@ -139,7 +148,9 @@ def main() -> None:
     # directly comparable with v1's results.
     by = collections.defaultdict(list)
     for row in per_sample:
-        sources = ["ALL", row["source"]] + (["human"] if row["source"] in ("mathwriting_human", "mathwriting", "crohme") else [])
+        sources = ["ALL", row["source"]] + (
+            ["human"] if row["source"] in ("mathwriting_human", "mathwriting", "crohme") else []
+        )
         for src in sources:
             by[(src, "ALL")].append(row)
             by[(src, row["structure"])].append(row)

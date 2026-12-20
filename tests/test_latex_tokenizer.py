@@ -26,14 +26,14 @@ def test_tokenize_commands_and_single_chars():
 @pytest.mark.parametrize(
     "a, b",
     [
-        ("x^2", "x^{2}"),                     # unbraced script
-        ("x_{1}^{2}", "x^{2}_{1}"),           # script order
-        ("\\frac12", "\\frac{1}{2}"),         # unbraced frac args
-        ("a \\lt b", "a<b"),                  # synonym
-        ("\\left[ x \\right]", "[x]"),        # sizing commands
-        ("\\mbox{z}+1", "z+1"),               # CROHME font wrapper
-        ("{x}+{y}", "x+y"),                   # purely-grouping braces
-        ("$x ^ { 2 }$", "x^{2}"),             # math-mode dollars, spacing
+        ("x^2", "x^{2}"),  # unbraced script
+        ("x_{1}^{2}", "x^{2}_{1}"),  # script order
+        ("\\frac12", "\\frac{1}{2}"),  # unbraced frac args
+        ("a \\lt b", "a<b"),  # synonym
+        ("\\left[ x \\right]", "[x]"),  # sizing commands
+        ("\\mbox{z}+1", "z+1"),  # CROHME font wrapper
+        ("{x}+{y}", "x+y"),  # purely-grouping braces
+        ("$x ^ { 2 }$", "x^{2}"),  # math-mode dollars, spacing
     ],
 )
 def test_equivalent_latex_canonicalizes_equal(a, b):
@@ -87,8 +87,10 @@ def test_structure_skeleton_ignores_symbol_identity():
         ("\\sqrt x", ["\\sqrt", "{", "x", "}"]),
         ("\\hat\\alpha", ["\\hat", "{", "\\alpha", "}"]),
         ("\\mathbb{R}^{n}", ["\\mathbb", "{", "R", "}", "^", "{", "n", "}"]),
-        ("(\\begin{matrix}a&b\\\\ c&d\\end{matrix})",
-         ["(", "\\begin{matrix}", "a", "&", "b", "\\\\", "c", "&", "d", "\\end{matrix}", ")"]),
+        (
+            "(\\begin{matrix}a&b\\\\ c&d\\end{matrix})",
+            ["(", "\\begin{matrix}", "a", "&", "b", "\\\\", "c", "&", "d", "\\end{matrix}", ")"],
+        ),
     ],
 )
 def test_v2_argument_commands_and_matrices(latex, expected):
@@ -98,7 +100,7 @@ def test_v2_argument_commands_and_matrices(latex, expected):
 @pytest.mark.parametrize(
     "a, b",
     [
-        ("\\sin x", "sinx"),                       # CROHME \sin == MathWriting's letters
+        ("\\sin x", "sinx"),  # CROHME \sin == MathWriting's letters
         ("\\lim_{x \\to 0}", "lim_{x\\rightarrow0}"),
         ("a \\leq b \\neq c", "a\\le b\\ne c"),
         ("1+\\ldots+n", "1+...+n"),

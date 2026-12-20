@@ -11,7 +11,10 @@ fastapi>=0.110
 uvicorn[standard]>=0.27
 python-multipart>=0.0.9
 tqdm>=4.66
-pytest>=8.0
 requests>=2.31
 optuna>=4.0  # scripts/hp_search.py only
+
+# development
+pytest>=8.0
 httpx2>=0.1  # required by starlette.testclient (FastAPI TestClient) in tests
+ruff>=0.6

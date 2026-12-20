@@ -20,8 +20,12 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
       - name: Run tests
         run: pytest -v
-        # Tests that need the downloaded HASYv2 archive (see README) are
-        # skipped automatically when data/raw/hasyv2_download is absent, so
-        # this job intentionally doesn't fetch the ~35MB dataset.
+        # Tests that need downloaded data or a trained checkpoint skip
+        # themselves, so CI runs on a clean checkout without either.

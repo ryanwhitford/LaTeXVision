@@ -6,6 +6,7 @@ so:
   --mode hasy_norm : benchmark only hasy_synth, reading its pre-normalized images_norm copy
 Remaining args are passed through to expression_benchmark.
 """
+
 import sys
 
 from src.evaluation import expression_benchmark as eb

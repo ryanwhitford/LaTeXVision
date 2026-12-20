@@ -162,10 +162,7 @@ async def recognize(file: UploadFile = File(...)) -> RecognizeResponse:
         symbol=best.class_name,
         latex=best.latex,
         confidence=best.confidence,
-        top_k=[
-            SymbolPredictionOut(symbol=p.class_name, latex=p.latex, confidence=p.confidence)
-            for p in predictions
-        ],
+        top_k=[SymbolPredictionOut(symbol=p.class_name, latex=p.latex, confidence=p.confidence) for p in predictions],
     )
 
 

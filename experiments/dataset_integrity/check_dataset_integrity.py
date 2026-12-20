@@ -1,4 +1,4 @@
-"""Dataset integrity audit for the HASYv2 26-class subset (optimization brief, Section 3).
+"""Dataset integrity audit for the HASYv2 26-class subset.
 
 Checks: corrupted images, blank/near-blank images, unusual dimensions,
 exact duplicate images (bit-identical, both within and across classes),
@@ -10,6 +10,7 @@ Not a pytest test -- a one-time diagnostic, run manually.
 """
 
 import hashlib
+import json
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -77,7 +78,7 @@ print(f"Exact (bit-identical) duplicate images: {len(exact_dupes)} groups, {n_du
 # Check whether any duplicate group spans multiple classes (a label inconsistency)
 label_by_path = dict(zip(df["path"], df["class_name"]))
 cross_class_dupes = []
-for h, paths in exact_dupes.items():
+for paths in exact_dupes.values():
     classes = {label_by_path[p] for p in paths}
     if len(classes) > 1:
         cross_class_dupes.append((paths, classes))
@@ -96,8 +97,6 @@ print()
 print(f"Imbalance ratio (max/min class count): {counts.max() / counts.min():.1f}x")
 
 # Save a machine-readable summary
-import json
-
 summary = {
     "total_images": len(df),
     "n_corrupted": len(corrupted),
