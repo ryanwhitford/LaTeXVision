@@ -33,7 +33,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_MODEL_DIR = REPO_ROOT / "models" / "symbol_classifier_v1"
 # The newest trained run wins; v1 remains the fallback (and the v1.0 release).
 DEFAULT_TRANSFORMER_DIR = next(
-    (REPO_ROOT / "models" / run for run in ("im2latex_v2", "im2latex_v1") if (REPO_ROOT / "models" / run / "model.pt").exists()),
+    (
+        REPO_ROOT / "models" / run
+        for run in ("im2latex_v4", "im2latex_v3", "im2latex_v2", "im2latex_v1")
+        if (REPO_ROOT / "models" / run / "model.pt").exists()
+    ),
     REPO_ROOT / "models" / "im2latex_v1",
 )
 FRONTEND_DIR = REPO_ROOT / "frontend"
