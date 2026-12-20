@@ -7,8 +7,9 @@ superscripts, subscripts, nested scripts and fractions.
 On 8,614 held-out expressions written by real people, **64% come back as
 exactly the right LaTeX**. On the standard **CROHME 2014** benchmark the
 figure is **74.5%** with v4 (13.0M parameters). The smaller v3 (7.6M
-parameters) scores 69.7%, which is already the highest exact match we have
-found for any published model of comparable size; see
+parameters) scores 69.7%. Both are above published models of similar size,
+but **we train on about 75× more data than those models do**, so this is
+not a like-for-like comparison of methods; see
 [Compared with published models](#compared-with-published-models). How each
 version was improved, and why, is in
 [`docs/OPTIMIZATION.md`](docs/OPTIMIZATION.md).
@@ -67,7 +68,10 @@ and an epoch study picked the length; both are documented in
 
 These are scores on the test split, which was used only for this
 evaluation. Exact match means the whole canonical token sequence is correct.
-Brackets give 95% bootstrap confidence intervals.
+Structure match checks only the layout, with every symbol replaced by a
+placeholder, so the gap between the two is expressions where the layout was
+right but a symbol was misread. Brackets give 95% bootstrap confidence
+intervals.
 
 ### v4 (current)
 
@@ -109,16 +113,15 @@ The full report is in
 The full report is in
 [`experiments/expression_benchmark/im2latex_v3/report.md`](experiments/expression_benchmark/im2latex_v3/report.md).
 
-| Test set | n | v3 exact match | Structure match | Token edit rate | v2 exact match |
-|---|---:|---:|---:|---:|---:|
-| **Human handwriting** (MathWriting + CROHME) | 8614 | **57.8%** [57–59] | 81.3% | 0.075 | 41.6% |
-| MathWriting (human) | 7633 | 56.3% [55–57] | 81.0% | 0.073 | 39.9% |
-| **CROHME 2014 test set** | 981 | **69.7%** [67–73] | 83.8% | 0.090 | 55.1% |
-| Synthetic (HASYv2 glyphs)¹ | 1500 | 82.0% [80–84] | 94.1% | 0.028 | 62.1% |
+| Test set | n | v3 exact match | Structure match | Token edit rate |
+|---|---:|---:|---:|---:|
+| **Human handwriting** (MathWriting + CROHME) | 8614 | **57.8%** [57–59] | 81.3% | 0.075 |
+| MathWriting (human) | 7633 | 56.3% [55–57] | 81.0% | 0.073 |
+| **CROHME 2014 test set** | 981 | **69.7%** [67–73] | 83.8% | 0.090 |
+| Synthetic (HASYv2 glyphs)¹ | 1500 | 82.0% [80–84] | 94.1% | 0.028 |
 
 ¹ Scored from the pre-normalized test images, because the raw canvases
-weren't on the training PC. v2 scores 63.0% on this path, against its
-official 62.1%.
+weren't on the training PC.
 
 | By structure (human only) | n | Exact |
 |---|---:|---:|
@@ -139,85 +142,47 @@ human-written validation data only.
 
 ### Compared with published models
 
-On the CROHME 2014 test set, the standard benchmark for handwritten
-mathematical expression recognition, v3 scores higher than every published
-model of comparable size that we found. v4 adds about 5 points at a bit
-more than its size:
+> **Read these numbers with care: we use far more training data.** The
+> published models below train only on CROHME's ~8.8k training expressions,
+> which is the benchmark's standard protocol. LaTeXVision trains on about
+> 665k expressions: CROHME plus MathWriting's human and synthetic ink and
+> HASYv2-based synthetic expressions. That extra data, not a better
+> architecture, is the main reason our scores are higher. The published
+> models add their own architectural ideas (coverage attention, position
+> forests, tree-aware modules) to a design like ours, and they would very
+> likely beat our architecture if both were trained on CROHME alone. We
+> haven't run that CROHME-only experiment, so the table shows what this
+> model achieves with extra public data. It is not evidence that our method
+> beats theirs.
 
-| Model | Size | CROHME 2014 exact match |
-|---|---|---:|
-| **LaTeXVision v4** (this repo) | **13.0M params**, DenseNet + transformer | **74.5%** [72–77] |
-| **LaTeXVision v3** (this repo) | **7.6M params** | **69.7%** [67–73] |
-| [PosFormer](https://arxiv.org/abs/2407.07764) (ECCV 2024) | DenseNet + transformer, ~6–10M | 62.7% |
-| [TAMER](https://www.arxiv.org/pdf/2408.08578) (AAAI 2025) | DenseNet + transformer, ~6–10M | 61.2% |
-| [CoMER](https://arxiv.org/pdf/2207.04410) (ECCV 2022) | DenseNet + transformer, ~6–10M | 59.3% |
-| *For scale:* [Uni-MuMER](https://arxiv.org/abs/2505.23566) (NeurIPS 2025) | fine-tuned 3B vision-language model | 79.7%² |
-| *For scale:* Gemini 2.5 Flash, zero-shot | general vision-language model | ≈55%² |
+| Model | Size | Training data | CROHME 2014 exact match |
+|---|---|---|---:|
+| **LaTeXVision v4** (this repo) | **13.0M params**, DenseNet + transformer | ~665k expressions (CROHME + MathWriting + synthetic) | **74.5%** [72–77] |
+| **LaTeXVision v3** (this repo) | **7.6M params** | ~665k expressions (CROHME + MathWriting + synthetic) | **69.7%** [67–73] |
+| [PosFormer](https://arxiv.org/abs/2407.07764) (ECCV 2024) | DenseNet + transformer, ~6–10M | CROHME only (~8.8k) | 62.7% |
+| [TAMER](https://www.arxiv.org/pdf/2408.08578) (AAAI 2025) | DenseNet + transformer, ~6–10M | CROHME only (~8.8k) | 61.2% |
+| [CoMER](https://arxiv.org/pdf/2207.04410) (ECCV 2022) | DenseNet + transformer, ~6–10M | CROHME only (~8.8k) | 59.3% |
+| *For scale:* [Uni-MuMER](https://arxiv.org/abs/2505.23566) (NeurIPS 2025) | fine-tuned 3B vision-language model | large multi-source data | 79.7%² |
+| *For scale:* Gemini 2.5 Flash, zero-shot | general vision-language model | not disclosed | ≈55%² |
 
 ² Averaged over CROHME 2014, 2016 and 2019, as reported in the Uni-MuMER
 paper. The Gemini figure is worked out from the margin that paper reports.
 
-Even the lower end of v3's confidence interval (67%) is above the best of
-these small models. v4 is the stronger model, but at 13.0M parameters it is
-somewhat larger than they are, so v3 is the size-matched comparison. How to
-read the comparison:
-- **Training data differs.** The small models above train on CROHME's ~8.8k
-  training expressions. v3 also trains on MathWriting's human and synthetic
-  ink and on HASYv2-based synthetic expressions.
+v4 is the stronger model, but at 13.0M parameters it is also somewhat
+larger than the published small models, so v3 (7.6M) is the size-matched
+row. Other differences to keep in mind:
 - **Scoring is close but not identical.** Our exact match compares canonical
   token sequences after this repo's LaTeX normalization
   (`src/data/latex_tokenizer.py`). The papers report ExpRate on CROHME's
-  official labels.
+  official labels. Normalization treats equivalent spellings such as `x^2`
+  and `x^{2}` as the same, so it is probably somewhat more forgiving. We
+  haven't measured how much.
 - **5 test expressions are missing.** The set is 981 of the 986 CROHME 2014
   test expressions. Counting the 5 missing ones as errors gives 69.3% for
   v3 and 74.1% for v4.
 - **The test set holds whole equations, not isolated symbols.** The median
   length is 14 LaTeX tokens and the longest is 208, for example
   `\sum^{100}_{k=2}(-1)^{k}\frac{1}{k^{2}}`.
-
-### v1 (original release)
-
-The full report is in
-[`experiments/expression_benchmark/im2latex_v1/report.md`](experiments/expression_benchmark/im2latex_v1/report.md).
-
-| Test set | n | Exact match | Structure match | Token edit rate |
-|---|---:|---:|---:|---:|
-| **All test expressions** | 1665 | **59.4%** [57–62] | 70.2% | 0.081 |
-| **Human handwriting** (MathWriting + CROHME) | 165 | **50.9%** [44–58] | 62.4% | 0.205 |
-| Synthetic (HASYv2 glyphs) | 1500 | 60.3% [58–63] | 71.1% | 0.068 |
-| MathWriting (human) | 67 | 53.7% [42–66] | 64.2% | 0.217 |
-| CROHME 2014 test set | 98 | 49.0% [39–59] | 61.2% | 0.196 |
-
-| By structure | All sources (n) | Exact | Human only (n) | Exact |
-|---|---:|---:|---:|---:|
-| Flat (`3x+2<y`) | 421 | 88.6% | 46 | 63.0% |
-| Single-level scripts (`x^{12}+a_{1}`) | 423 | 54.8% | 48 | 45.8% |
-| Nested scripts (`x^{y^{2}}`) | 384 | 33.9% | 9 | 11.1% |
-| Fractions (`\frac{a+1}{b}`) | 437 | 58.1% | 62 | 51.6% |
-
-Median CPU latency is **41 ms** per expression at batch size 1.
-
-**How to read these numbers:**
-- **Human handwriting is the honest headline.** 1,500 of the 1,665 test
-  expressions are synthetic. They are built from real handwritten glyphs,
-  but by the same generator as the synthetic training data. The 165
-  human-written expressions (MathWriting's test split and the standard
-  CROHME 2014 test set) are the better estimate of real-world accuracy.
-- **The human test set is small.** Its confidence intervals run roughly ±7
-  to ±12 points. Nested scripts in human writing have only 9 examples, so
-  the 11% there is close to anecdotal.
-- **Nested scripts are the weakest structure.** They are the rarest
-  structure in the human training data.
-- **Structure match** checks whether the layout was right, with every symbol
-  replaced by a placeholder. The gap between it and exact match (about 11
-  points) is the share of expressions where the layout was right but a
-  symbol was misread.
-
-Errors on the full test set:
-
-| Missing symbols | Extra symbols | Wrong symbols | Wrong structure |
-|---:|---:|---:|---:|
-| 145 | 252 | 237 | 42 |
 
 ## Quick start
 
